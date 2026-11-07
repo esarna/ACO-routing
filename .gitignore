@@ -219,6 +219,6 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Notatki lokalne (README zostaje w repo)
+# Notatki lokalne
 *.md
 !README.md
