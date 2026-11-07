@@ -222,3 +222,6 @@ __marimo__/
 # Notatki lokalne
 *.md
 !README.md
+
+# Wyniki eksperymentow (generowane lokalnie)
+results/
