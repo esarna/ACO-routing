@@ -1,11 +1,11 @@
 import random
 from pathlib import Path
 
-import networkx as nx
 import pandas as pd
 
 from src.dijkstra import dijkstra, reroute
 from src.config import TOPOLOGIES
+from src.topology import load_topology
 
 
 def sample_pairs(graph, n_pairs, seed):
@@ -62,7 +62,7 @@ def run_failure_scenarios(graph, pairs, topology):
 
 if __name__ == '__main__':
     for topology in TOPOLOGIES:
-        graph = nx.Graph(nx.read_graphml(f"data/raw/{topology}.graphml"))
+        graph = load_topology(topology)
         pairs = sample_pairs(graph, n_pairs=100, seed=0)
         Path("results").mkdir(exist_ok=True)
         baseline = run_baseline(graph, pairs, topology)
