@@ -13,7 +13,7 @@ Sprawdzamy koszt znalezionych tras, czas obliczeń i reakcję na awarię łącza
 | Eksperymenty bazowe dla Dijkstry | `src/algorithms/dijkstra/experiments.py` |
 | Algorytm ACO | `src/algorithms/aco/aco.py` |
 | Eksperymenty dla ACO | do zrobienia |
-| Symulator awarii (zmiany topologii w trakcie działania ACO) | do zrobienia |
+| Symulator awarii łącza lub węzła (Dijkstra i ACO przed i po awarii) | `src/simulation.py`, `run_simulation.py` |
 | Porównanie i wizualizacje | do zrobienia |
 
 ## Uruchomienie
@@ -52,6 +52,30 @@ Eksperymenty (zapis do `results/`):
 python -m src.algorithms.dijkstra.experiments   # trasy bazowe + awaria łącza, CSV dla każdej topologii
 ```
 
+### Symulacja awarii
+
+Symulator wyznacza trasę Dijkstrą i ACO, uszkadza łącze lub węzeł na trasie Dijkstry i wyznacza
+trasy ponownie na tym samym grafie po awarii:
+
+```bash
+python run_simulation.py Geant2010 0 20 --failure edge    # awaria łącza
+python run_simulation.py Geant2010 16 25 --failure node   # awaria węzła
+```
+
+| Parametr | Przykład | Znaczenie |
+|---|---|---|
+| `topology` | `Geant2010` | nazwa topologii z `data/raw/` |
+| `source` | `0` | id węzła źródłowego |
+| `target` | `20` | id węzła docelowego |
+| `--failure edge` | | awaria łącza (domyślnie) |
+| `--failure node` | | awaria węzła |
+| `--seed` | `1` | ziarno losowania pary, uszkodzonego elementu i mrówek; domyślnie 0 |
+
+Jeśli `source` i `target` nie zostaną podane, para węzłów jest losowana z `--seed`.
+
+Program wypisuje trasę, koszt, czas i stosunek do optimum dla obu algorytmów przed i po awarii.
+ACO po awarii korzysta z feromonów zebranych przed nią.
+
 ### Testy
 
 ```bash
@@ -76,11 +100,13 @@ Katalog `results/` jest w `.gitignore`. Wyniki generuje się lokalnie.
 ```
 run_dijkstra.py             jedna trasa Dijkstrą (wywołuje src/algorithms/dijkstra/__main__.py)
 run_aco.py                  jedna trasa ACO (wywołuje src/algorithms/aco/__main__.py)
+run_simulation.py           jeden scenariusz awarii: Dijkstra i ACO przed i po awarii
 
 data/raw/                   topologie z Topology Zoo (.graphml)
 data/survey.csv             statystyki wszystkich topologii (wynik src/structures_and_data/survey.py)
 
 src/config.py               stałe: parametry modelu opóźnień, wybrane topologie, ziarna
+src/simulation.py           awarie łącza i węzła, run_scenario(): scenariusz przed i po awarii
 src/algorithms/dijkstra/
     dijkstra.py             Dijkstra i reroute() po awarii
     experiments.py          eksperymenty: trasy bazowe i awaria łącza na trasie
@@ -89,13 +115,13 @@ src/algorithms/aco/
     aco.py                  AntColonyRouteFinder: find_route() i reroute()
     __main__.py             jedna trasa z linii poleceń
 src/structures_and_data/
+    topology.py             wczytywanie topologii jako grafu ważonego (wspólne wejście)
     result.py               RouteResult: wspólny format wyniku algorytmów
     pairs.py                sample_pairs(): losowanie par źródło–cel do eksperymentów
     survey.py               przegląd i wybór topologii
-src/visualisation/
-    topology.py             wczytywanie topologii jako grafu ważonego (wspólne wejście)
 
 tests/test_topology.py      testy topologii i modelu opóźnień
+tests/test_simulation.py    testy integracyjne symulatora (awaria łącza i węzła)
 tests/algorithms/dijkstra/  testy Dijkstry
 tests/algorithms/aco/       testy ACO
 ```
@@ -151,7 +177,7 @@ Przygotowanie grafu w `load_topology()`:
 Wszystkie algorytmy dostają graf z `load_topology()`:
 
 ```python
-from src.visualisation.topology import load_topology
+from src.structures_and_data.topology import load_topology
 
 G = load_topology("Geant2010")
 G["0"]["1"]["weight"]   # opóźnienie łącza w ms
