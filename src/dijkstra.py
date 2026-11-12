@@ -13,7 +13,7 @@ def dijkstra(graph, start, target, weight="weight"):
     t0 = time.perf_counter()
 
     if start not in graph or target not in graph:
-        return RouteResult(None, math.inf, (time.perf_counter() - t0) * 1000)
+        return RouteResult(None, math.inf, (time.perf_counter() - t0) * 1000, history=None)
 
     dist = {start: 0}
     prev = {}
@@ -47,7 +47,7 @@ def dijkstra(graph, start, target, weight="weight"):
     time_ms = (time.perf_counter() - t0) * 1000
 
     if target not in visited:
-        return RouteResult(None, math.inf, time_ms)
+        return RouteResult(None, math.inf, time_ms, history=None)
 
     # reconstruct the path by following predecessors from target to start
     path = [target]
@@ -55,7 +55,7 @@ def dijkstra(graph, start, target, weight="weight"):
         path.append(prev[path[-1]])
     path.reverse()
 
-    return RouteResult(path, dist[target], time_ms)
+    return RouteResult(path, dist[target], time_ms, history=None)
 
 
 def reroute(graph, start, target, failed_edges = (), failed_nodes = (),  weight="weight"):
