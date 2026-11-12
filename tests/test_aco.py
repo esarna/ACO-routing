@@ -1,0 +1,74 @@
+import pytest
+import networkx as nx
+from dataclasses import dataclass
+from src.aco import AntColonyRouteFinder
+
+@pytest.fixture
+def simple_graph():
+    G = nx.Graph()
+    G.add_edge("A", "B", weight=1.0)
+    G.add_edge("B", "C", weight=1.0)
+    G.add_edge("A", "D", weight=5.0)
+    G.add_edge("D", "C", weight=5.0)
+    G.add_edge("A", "C", weight=10.0)
+    return G
+
+def test_route_start_and_target(simple_graph):
+    router = AntColonyRouteFinder(simple_graph, alpha=1.0, beta=1.0, rho=0.1)
+    result= router.find_route("A", "C", num_ants=10, num_iterations=20)
+    
+    assert result.path is not None
+    assert result.path[0] == "A"
+    assert result.path[-1] == "C"
+
+def test_route_connectivity(simple_graph):
+    router = AntColonyRouteFinder(simple_graph)
+    result = router.find_route("A", "C", num_ants=10, num_iterations=20)
+    
+    path = result.path
+    for i in range(len(path) - 1):
+        u, v = path[i], path[i+1]
+        assert simple_graph.has_edge(u, v), f"Krawędź ({u}, {v}) nie istnieje w grafie!"
+
+def test_cost_calculation(simple_graph):
+    router = AntColonyRouteFinder(simple_graph)
+    result = router.find_route("A", "C", num_ants=10, num_iterations=20)
+    
+    expected_cost = 0.0
+    for i in range(len(result.path) - 1):
+        u, v = result.path[i], result.path[i+1]
+        expected_cost += simple_graph[u][v]['weight']
+        
+    assert result.cost == pytest.approx(expected_cost, rel=1e-5)
+
+def test_same_start_and_target(simple_graph):
+    router = AntColonyRouteFinder(simple_graph)
+    result = router.find_route("A", "A", num_ants=5, num_iterations=5)
+    
+    if result.path is not None:
+        assert result.path == ["A"]
+        assert result.cost == 0.0
+
+def test_no_path_exists():
+    G = nx.Graph()
+    G.add_node("A")
+    G.add_node("B")
+    
+    router = AntColonyRouteFinder(G)
+    result = router.find_route("A", "B", num_ants=5, num_iterations=5)
+    
+    assert result.path is None
+    assert result.cost == float('inf')
+
+def test_reroute_functionality(simple_graph):
+    router = AntColonyRouteFinder(simple_graph)
+    
+    result1 = router.find_route("A", "C", num_ants=15, num_iterations=20)
+    initial_path = result1.path
+    
+    simple_graph["A"]["B"]["weight"] = 1000.0
+    
+    result2 = router.reroute(simple_graph, "A", "C")
+    
+    assert result2.path is not None
+    assert result2.path != initial_path or result2.cost >= 1000.0

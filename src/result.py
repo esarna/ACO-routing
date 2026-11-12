@@ -7,5 +7,6 @@ class RouteResult:
     path: list | None
     cost: float
     time: float
+    history: dict | None
 
 
