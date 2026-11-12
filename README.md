@@ -10,9 +10,10 @@ Sprawdzamy koszt znalezionych tras, czas obliczeń i reakcję na awarię łącza
 |---|---|
 | Dane i model sieci (graf ważony) | `src/structures_and_data/topology.py` |
 | Dijkstra + ponowne wyznaczanie trasy po awarii | `src/algorithms/dijkstra/dijkstra.py` |
-| Eksperymenty bazowe dla Dijkstry | `src/algorithms/dijkstra/experiments.py` |
+| Eksperymenty bazowe dla Dijkstry | `src/experiments/dijkstra_baseline.py` |
 | Algorytm ACO | `src/algorithms/aco/aco.py` |
-| Eksperymenty dla ACO | do zrobienia |
+| Eksperyment ACO po awarii: z feromonami vs od zera (warm vs cold) | `src/experiments/aco_memory.py` |
+| Eksperymenty parametrów ACO | do zrobienia |
 | Symulator awarii łącza lub węzła (Dijkstra i ACO przed i po awarii) | `src/simulation.py`, `run_simulation.py` |
 | Porównanie i wizualizacje | do zrobienia |
 
@@ -46,12 +47,6 @@ więc to samo daje `python -m src.algorithms.dijkstra ...` i `python -m src.algo
 ACO wypisuje dodatkowo koszt optymalny z Dijkstry i stosunek ACO / optimum. Ten sam `--seed`
 daje zawsze tę samą trasę (ACO ma własny generator `random.Random(seed)`).
 
-Eksperymenty (zapis do `results/`):
-
-```bash
-python -m src.algorithms.dijkstra.experiments   # trasy bazowe + awaria łącza, CSV dla każdej topologii
-```
-
 ### Symulacja awarii
 
 Symulator wyznacza trasę Dijkstrą i ACO, uszkadza łącze lub węzeł na trasie Dijkstry i wyznacza
@@ -75,6 +70,15 @@ Jeśli `source` i `target` nie zostaną podane, para węzłów jest losowana z `
 
 Program wypisuje trasę, koszt, czas i stosunek do optimum dla obu algorytmów przed i po awarii.
 ACO po awarii korzysta z feromonów zebranych przed nią.
+
+### Eksperymenty
+
+Wyniki zapisują się do `results/`:
+
+```bash
+python -m src.experiments.dijkstra_baseline   # trasy bazowe + awaria łącza, CSV dla każdej topologii
+python -m src.experiments.aco_memory          # ACO po awarii: warm vs cold, ok. 1 min
+```
 
 ### Testy
 
@@ -107,13 +111,16 @@ data/survey.csv             statystyki wszystkich topologii (wynik src/structure
 
 src/config.py               stałe: parametry modelu opóźnień, wybrane topologie, ziarna
 src/simulation.py           awarie łącza i węzła, run_scenario(): scenariusz przed i po awarii
+src/metrics.py              metryki pojedynczego wyniku: cost_ratio, route_hops, adaptation_iteration
 src/algorithms/dijkstra/
     dijkstra.py             Dijkstra i reroute() po awarii
-    experiments.py          eksperymenty: trasy bazowe i awaria łącza na trasie
     __main__.py             jedna trasa z linii poleceń
 src/algorithms/aco/
     aco.py                  AntColonyRouteFinder: find_route() i reroute()
     __main__.py             jedna trasa z linii poleceń
+src/experiments/
+    dijkstra_baseline.py    Dijkstra: trasy bazowe i awaria łącza na trasie
+    aco_memory.py           ACO po awarii: z zachowanymi feromonami (warm) vs od zera (cold)
 src/structures_and_data/
     topology.py             wczytywanie topologii jako grafu ważonego (wspólne wejście)
     result.py               RouteResult: wspólny format wyniku algorytmów
@@ -197,9 +204,13 @@ Algorytmy zwracają `RouteResult` (`src/structures_and_data/result.py`):
 
 ## Eksperymenty
 
-`src/algorithms/dijkstra/experiments.py` dla każdej topologii losuje 100 par źródło–cel (`seed=0`) i zapisuje:
+`src/experiments/dijkstra_baseline.py` dla każdej topologii losuje 100 par źródło–cel (`seed=0`) i zapisuje:
 
 - `results/dijkstra_<topologia>.csv`: koszt, liczbę skoków i czas dla każdej pary;
 - `results/dijkstra_failures_<topologia>.csv`: koszt przed i po awarii pierwszego łącza na
   trasie. Jeśli awaria odcina źródło od reszty sieci, jest `disconnected = True`, a
   `cost_ratio` wynosi `inf`. Takie wiersze trzeba pominąć przy liczeniu średnich.
+
+`src/experiments/aco_memory.py` dla każdej topologii bierze 10 par i seedy 0–9, uszkadza łącze lub
+węzeł na trasie ACO i porównuje ACO z zachowanymi feromonami (warm) z ACO od zera (cold) przy tym
+samym budżecie. Zapisuje `results/aco_memory_{raw,counts,variants,pairs}_<topologia>.csv`.
