@@ -7,22 +7,13 @@ import pandas as pd
 from src.algorithms.aco.aco import AntColonyRouteFinder
 from src.algorithms.dijkstra.dijkstra import dijkstra
 from src.config import TOPOLOGIES
+from src.metrics import adaptation_iteration, cost_ratio
 from src.simulation import choose_failed_edge, choose_failed_node, graph_after_failure
 from src.structures_and_data.pairs import sample_pairs
 from src.structures_and_data.topology import load_topology
 
-ADAPTATION_THRESHOLD = 1.05
 OPTIMAL_RATIO = 1.000001
 TIE_TOLERANCE = 1e-9
-
-
-def adaptation_iteration(history, optimal_cost, threshold=ADAPTATION_THRESHOLD):
-    if optimal_cost is None:
-        return None
-    for entry in history:
-        if entry["best_cost"] is not None and entry["best_cost"] <= threshold * optimal_cost:
-            return entry["iteration"]
-    return None
 
 
 def variant_row(scenario, algorithm, result, optimal_cost, time_ms):
@@ -34,7 +25,7 @@ def variant_row(scenario, algorithm, result, optimal_cost, time_ms):
         "found": found,
         "cost": result.cost if found else None,
         "optimal_cost": optimal_cost,
-        "cost_ratio": result.cost / optimal_cost if found and optimal_cost is not None else None,
+        "cost_ratio": cost_ratio(result.cost, optimal_cost),
         "time_ms": time_ms,
         "adaptation_iteration": iteration,
         "adaptation_success": iteration is not None,

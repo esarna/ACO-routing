@@ -4,6 +4,7 @@ import networkx as nx
 
 from src.algorithms.aco.aco import AntColonyRouteFinder
 from src.algorithms.dijkstra.dijkstra import dijkstra
+from src.metrics import cost_ratio
 from src.structures_and_data.result import RouteResult
 
 
@@ -35,7 +36,7 @@ def result_row(scenario, algorithm, phase, result, optimal_cost, route_survived=
         "cost": result.cost if found else None,
         "time_ms": result.time,
         "optimal_cost": optimal_cost,
-        "cost_ratio": result.cost / optimal_cost if found and optimal_cost is not None else None,
+        "cost_ratio": cost_ratio(result.cost, optimal_cost),
         "disconnected": optimal_cost is None,
         "route_survived": route_survived,
     }

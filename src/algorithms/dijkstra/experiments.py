@@ -4,6 +4,7 @@ import pandas as pd
 
 from src.algorithms.dijkstra.dijkstra import dijkstra, reroute
 from src.config import TOPOLOGIES
+from src.metrics import route_hops
 from src.structures_and_data.pairs import sample_pairs
 from src.structures_and_data.topology import load_topology
 
@@ -12,18 +13,12 @@ def run_baseline(graph, pairs, topology):
     rows = []
     for s, t in pairs:
         r = dijkstra(graph, s, t)
-
-        if r.path is not None:
-            hops = len(r.path) - 1
-        else:
-            hops = None
-
         rows.append({
             "topology": topology,
             "source": s,
             "target": t,
             "cost": r.cost,
-            "hops": hops,
+            "hops": route_hops(r.path),
             "time_ms": r.time,
         })
     return pd.DataFrame(rows)
