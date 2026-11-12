@@ -6,6 +6,7 @@ import pandas as pd
 
 from src.algorithms.aco.aco import AntColonyRouteFinder
 from src.algorithms.dijkstra.dijkstra import dijkstra
+from src.config import TOPOLOGIES
 from src.simulation import choose_failed_edge, choose_failed_node, graph_after_failure
 from src.structures_and_data.pairs import sample_pairs
 from src.structures_and_data.topology import load_topology
@@ -183,22 +184,24 @@ def summarize_pairs(raw):
 
 
 if __name__ == "__main__":
-    topology = "Geant2010"
-    raw, counts = run_experiment(topology, n_pairs=10, seeds=range(10))
-    variants = summarize_variants(raw)
-    pairs = summarize_pairs(raw)
-
     Path("results").mkdir(exist_ok=True)
-    raw.to_csv(f"results/aco_memory_raw_{topology}.csv", index=False)
-    counts.to_csv(f"results/aco_memory_counts_{topology}.csv", index=False)
-    variants.to_csv(f"results/aco_memory_variants_{topology}.csv", index=False)
-    pairs.to_csv(f"results/aco_memory_pairs_{topology}.csv", index=False)
+    for topology in TOPOLOGIES:
+        raw, counts = run_experiment(topology, n_pairs=10, seeds=range(10))
+        variants = summarize_variants(raw)
+        pairs = summarize_pairs(raw)
 
-    with pd.option_context("display.width", 200, "display.max_columns", None, "display.precision", 3):
-        print(counts.to_string(index=False))
-        print()
-        print(variants[["failure_kind", "algorithm", "scenarios", "found_rate", "median_cost_ratio",
-                        "optimal_rate", "adaptation_success_rate", "median_time_ms"]].to_string(index=False))
-        print()
-        print(pairs[["failure_kind", "both_found", "warm_only_found", "cold_only_found", "neither_found",
-                     "warm_better", "cold_better", "tie", "median_delta_cost_ratio"]].to_string(index=False))
+        raw.to_csv(f"results/aco_memory_raw_{topology}.csv", index=False)
+        counts.to_csv(f"results/aco_memory_counts_{topology}.csv", index=False)
+        variants.to_csv(f"results/aco_memory_variants_{topology}.csv", index=False)
+        pairs.to_csv(f"results/aco_memory_pairs_{topology}.csv", index=False)
+
+        with pd.option_context("display.width", 200, "display.max_columns", None, "display.precision", 3):
+            print(f"== {topology} ==")
+            print(counts.to_string(index=False))
+            print()
+            print(variants[["failure_kind", "algorithm", "scenarios", "found_rate", "median_cost_ratio",
+                            "optimal_rate", "adaptation_success_rate", "median_time_ms"]].to_string(index=False))
+            print()
+            print(pairs[["failure_kind", "both_found", "warm_only_found", "cold_only_found", "neither_found",
+                         "warm_better", "cold_better", "tie", "median_delta_cost_ratio"]].to_string(index=False))
+            print()
