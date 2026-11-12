@@ -1,18 +1,11 @@
-import random
 from pathlib import Path
 
 import pandas as pd
 
-from src.dijkstra import dijkstra, reroute
+from src.algorithms.dijkstra.dijkstra import dijkstra, reroute
 from src.config import TOPOLOGIES
-from src.topology import load_topology
-
-
-def sample_pairs(graph, n_pairs, seed):
-    ran = random.Random(seed)
-    nodes = sorted(graph.nodes)
-    pairs = [tuple(ran.sample(nodes, 2)) for _ in range(n_pairs)]
-    return pairs
+from src.structures_and_data.pairs import sample_pairs
+from src.structures_and_data.topology import load_topology
 
 
 def run_baseline(graph, pairs, topology):

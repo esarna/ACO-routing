@@ -2,15 +2,17 @@ import time
 import random
 import networkx as nx
 
-from src.result import RouteResult
+from src.structures_and_data.result import RouteResult
 
 class AntColonyRouteFinder:
-    def __init__(self, graph: nx.Graph, alpha: float = 1.0, beta: float = 2.0, rho: float = 0.1, q: float = 100.0):
+    def __init__(self, graph: nx.Graph, alpha: float = 1.0, beta: float = 2.0, rho: float = 0.1, q: float = 100.0,
+                 seed: int | None = None):
         """
         - alpha: waga feromonu
         - beta: waga heurystyki
         - rho: współczynnik parowania feromonu (0 < rho < 1)
         - q: stała ilości pozostawianego feromonu
+        - seed: ziarno własnego generatora losowego (ten sam seed -> ten sam wynik)
         """
         #można ewentualnie dodać mechanizm dynamicznego parowania feremonów w zależności od obciążenia łącza
         self.graph = graph
@@ -18,7 +20,8 @@ class AntColonyRouteFinder:
         self.beta = beta
         self.rho = rho
         self.q = q
-        
+        self.rng = random.Random(seed)
+
         self.pheromones = {}
         self._initialize_pheromones()
 
@@ -45,7 +48,7 @@ class AntColonyRouteFinder:
             self.pheromones[(v, u)] = val
 
     def find_route(self, start, target, num_ants: int = 20, num_iterations: int = 50) -> tuple[RouteResult]:
-        start_time = time.time()
+        start_time = time.perf_counter()
         
         best_path = None
         best_cost = float('inf')
@@ -80,7 +83,7 @@ class AntColonyRouteFinder:
                 'best_path': best_path
             })
 
-        execution_time = time.time() - start_time
+        execution_time = (time.perf_counter() - start_time) * 1000  # ms, jak w dijkstra()
         final_cost = best_cost if best_cost != float('inf') else float('inf')
         
         result = RouteResult(path=best_path, cost=final_cost, time=execution_time, history=history)
@@ -115,9 +118,9 @@ class AntColonyRouteFinder:
                 total += prob
                 
             if total == 0.0 or not probabilities:
-                next_node = random.choice(unvisited_neighbors)
+                next_node = self.rng.choice(unvisited_neighbors)
             else:
-                r = random.uniform(0, total)
+                r = self.rng.uniform(0, total)
                 upto = 0.0
                 next_node = unvisited_neighbors[-1]
                 for n, prob in probabilities:

@@ -4,7 +4,7 @@ import networkx as nx
 import pytest
 
 from src.config import HOP_DELAY_MS, TOPOLOGIES
-from src.topology import build_graph, haversine_km, impute_coords, link_delay_ms, load_topology
+from src.structures_and_data.topology import build_graph, haversine_km, impute_coords, link_delay_ms, load_topology
 
 
 def test_haversine_zero():

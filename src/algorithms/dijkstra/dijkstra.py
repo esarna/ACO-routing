@@ -5,7 +5,7 @@ import time
 
 import networkx as nx
 
-from src.result import RouteResult
+from src.structures_and_data.result import RouteResult
 
 
 def dijkstra(graph, start, target, weight="weight"):

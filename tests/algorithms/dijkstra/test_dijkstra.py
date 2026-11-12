@@ -4,9 +4,9 @@ import random
 from pathlib import Path
 
 import networkx as nx
-from src.dijkstra import dijkstra, reroute
+from src.algorithms.dijkstra.dijkstra import dijkstra, reroute
 
-DATA_DIR = Path(__file__).parent.parent / "data" / "raw"
+DATA_DIR = Path(__file__).parent.parent.parent.parent / "data" / "raw"
 
 
 @pytest.fixture

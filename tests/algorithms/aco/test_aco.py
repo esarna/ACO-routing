@@ -1,7 +1,7 @@
 import pytest
 import networkx as nx
 from dataclasses import dataclass
-from src.aco import AntColonyRouteFinder
+from src.algorithms.aco.aco import AntColonyRouteFinder
 
 @pytest.fixture
 def simple_graph():
@@ -72,3 +72,31 @@ def test_reroute_functionality(simple_graph):
     
     assert result2.path is not None
     assert result2.path != initial_path or result2.cost >= 1000.0
+
+def test_same_seed_gives_same_result(simple_graph):
+    r1 = AntColonyRouteFinder(simple_graph, seed=42).find_route("A", "C", num_ants=10, num_iterations=20)
+    r2 = AntColonyRouteFinder(simple_graph, seed=42).find_route("A", "C", num_ants=10, num_iterations=20)
+
+    assert r1.path == r2.path
+    assert r1.cost == r2.cost
+    assert r1.history == r2.history
+
+
+def test_seed_does_not_touch_global_random(simple_graph):
+    import random
+    random.seed(123)
+    expected = random.random()
+
+    random.seed(123)
+    AntColonyRouteFinder(simple_graph, seed=1).find_route("A", "C", num_ants=10, num_iterations=10)
+    assert random.random() == expected
+
+
+def test_time_is_in_ms(simple_graph):
+    import time
+    t0 = time.perf_counter()
+    result = AntColonyRouteFinder(simple_graph, seed=0).find_route("A", "C", num_ants=10, num_iterations=20)
+    wall_ms = (time.perf_counter() - t0) * 1000
+
+    assert 0 < result.time <= wall_ms
+    assert result.time == pytest.approx(wall_ms, rel=0.5)

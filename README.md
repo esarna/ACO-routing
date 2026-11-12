@@ -8,10 +8,11 @@ Sprawdzamy koszt znalezionych tras, czas obliczeń i reakcję na awarię łącza
 
 | Część | Stan |
 |---|---|
-| Dane i model sieci (graf ważony) | `src/topology.py` |
-| Dijkstra + ponowne wyznaczanie trasy po awarii | `src/dijkstra.py` |
-| Eksperymenty bazowe dla Dijkstry | `src/experiments.py` |
-| Algorytm ACO | do zrobienia |
+| Dane i model sieci (graf ważony) | `src/structures_and_data/topology.py` |
+| Dijkstra + ponowne wyznaczanie trasy po awarii | `src/algorithms/dijkstra/dijkstra.py` |
+| Eksperymenty bazowe dla Dijkstry | `src/algorithms/dijkstra/experiments.py` |
+| Algorytm ACO | `src/algorithms/aco/aco.py` |
+| Eksperymenty dla ACO | do zrobienia |
 | Symulator awarii (zmiany topologii w trakcie działania ACO) | do zrobienia |
 | Porównanie i wizualizacje | do zrobienia |
 
@@ -25,12 +26,47 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Wszystkie polecenia uruchamiamy z katalogu głównego repo:
+Wszystkie polecenia uruchamiamy z katalogu głównego repo (inaczej nie zadziała import `src`).
+
+### Pojedyncze algorytmy
+
+Jedna trasa na wybranej topologii (`źródło` i `cel` to id węzłów; bez nich para jest losowana
+z `--seed`):
 
 ```bash
-python -m pytest              
-python -m src.experiments
-python -m src.survey
+python run_dijkstra.py Geant2010 0 20
+python run_aco.py Geant2010 0 20
+python run_aco.py Geant2010 0 20 --ants 30 --iterations 100 --alpha 1 --beta 2 --rho 0.1 --seed 1
+python run_aco.py --help
+```
+
+`run_dijkstra.py` i `run_aco.py` tylko wywołują `main()` z `src/algorithms/<algorytm>/__main__.py`,
+więc to samo daje `python -m src.algorithms.dijkstra ...` i `python -m src.algorithms.aco ...`.
+
+ACO wypisuje dodatkowo koszt optymalny z Dijkstry i stosunek ACO / optimum. Ten sam `--seed`
+daje zawsze tę samą trasę (ACO ma własny generator `random.Random(seed)`).
+
+Eksperymenty (zapis do `results/`):
+
+```bash
+python -m src.algorithms.dijkstra.experiments   # trasy bazowe + awaria łącza, CSV dla każdej topologii
+```
+
+### Testy
+
+```bash
+python -m pytest                                    # wszystkie
+python -m pytest tests/algorithms/dijkstra          # tylko Dijkstra
+python -m pytest tests/algorithms/aco               # tylko ACO
+python -m pytest tests/test_topology.py             # wczytywanie topologii, model opóźnień
+python -m pytest tests/algorithms/aco/test_aco.py::test_same_seed_gives_same_result   # jeden test
+python -m pytest tests/algorithms/aco -v            # z nazwami testów
+```
+
+### Pozostałe
+
+```bash
+python -m src.structures_and_data.survey   # przegląd topologii, zapis do data/survey.csv
 ```
 
 Katalog `results/` jest w `.gitignore`. Wyniki generuje się lokalnie.
@@ -38,15 +74,30 @@ Katalog `results/` jest w `.gitignore`. Wyniki generuje się lokalnie.
 ## Struktura
 
 ```
-data/raw/          topologie z Topology Zoo (.graphml)
-data/survey.csv    statystyki wszystkich topologii (wynik src/survey.py)
-src/config.py      stałe: parametry modelu opóźnień, wybrane topologie, ziarna
-src/topology.py    wczytywanie topologii jako grafu ważonego (wspólne wejście)
-src/dijkstra.py    Dijkstra i reroute() po awarii
-src/result.py      RouteResult: wspólny format wyniku algorytmów
-src/experiments.py eksperymenty: trasy bazowe i awaria łącza na trasie
-src/survey.py      przegląd i wybór topologii
-tests/             testy (pytest)
+run_dijkstra.py             jedna trasa Dijkstrą (wywołuje src/algorithms/dijkstra/__main__.py)
+run_aco.py                  jedna trasa ACO (wywołuje src/algorithms/aco/__main__.py)
+
+data/raw/                   topologie z Topology Zoo (.graphml)
+data/survey.csv             statystyki wszystkich topologii (wynik src/structures_and_data/survey.py)
+
+src/config.py               stałe: parametry modelu opóźnień, wybrane topologie, ziarna
+src/algorithms/dijkstra/
+    dijkstra.py             Dijkstra i reroute() po awarii
+    experiments.py          eksperymenty: trasy bazowe i awaria łącza na trasie
+    __main__.py             jedna trasa z linii poleceń
+src/algorithms/aco/
+    aco.py                  AntColonyRouteFinder: find_route() i reroute()
+    __main__.py             jedna trasa z linii poleceń
+src/structures_and_data/
+    result.py               RouteResult: wspólny format wyniku algorytmów
+    pairs.py                sample_pairs(): losowanie par źródło–cel do eksperymentów
+    survey.py               przegląd i wybór topologii
+src/visualisation/
+    topology.py             wczytywanie topologii jako grafu ważonego (wspólne wejście)
+
+tests/test_topology.py      testy topologii i modelu opóźnień
+tests/algorithms/dijkstra/  testy Dijkstry
+tests/algorithms/aco/       testy ACO
 ```
 
 ## Dane
@@ -55,7 +106,7 @@ Zbiór Internet Topology Zoo to 276 sieci szkieletowych operatorów i sieci akad
 Węzły to routery lub punkty obecności (PoP), krawędzie to łącza. Większość węzłów ma
 współrzędne geograficzne.
 
-`src/survey.py` liczy dla każdej topologii liczbę węzłów i krawędzi, braki współrzędnych,
+`src/structures_and_data/survey.py` liczy dla każdej topologii liczbę węzłów i krawędzi, braki współrzędnych,
 hiperkrawędzie i spójność. Jako kandydatów zostawia sieci spójne, bez hiperkrawędzi, w których
 współrzędnych brakuje dla co najwyżej 11% węzłów. Z nich wybrałyśmy po jednej sieci w każdym
 rozmiarze:
@@ -100,7 +151,7 @@ Przygotowanie grafu w `load_topology()`:
 Wszystkie algorytmy dostają graf z `load_topology()`:
 
 ```python
-from src.topology import load_topology
+from src.visualisation.topology import load_topology
 
 G = load_topology("Geant2010")
 G["0"]["1"]["weight"]   # opóźnienie łącza w ms
@@ -112,15 +163,15 @@ G.nodes["0"]["label"]   # nazwa węzła, np. miasto
   współrzędne zostały uzupełnione).
 - Atrybuty krawędzi: `weight` (float, ms), `length_km` (float).
 
-Algorytmy zwracają `RouteResult` (`src/result.py`):
+Algorytmy zwracają `RouteResult` (`src/structures_and_data/result.py`):
 
 - `path`: lista węzłów od źródła do celu albo `None`, jeśli trasy nie ma,
 - `cost`: suma wag w ms (`math.inf`, gdy brak trasy),
-- `time`: czas obliczeń w ms.
+- `time`: czas obliczeń w ms (oba algorytmy mierzą `time.perf_counter()`).
 
 ## Eksperymenty
 
-`src/experiments.py` dla każdej topologii losuje 100 par źródło–cel (`seed=0`) i zapisuje:
+`src/algorithms/dijkstra/experiments.py` dla każdej topologii losuje 100 par źródło–cel (`seed=0`) i zapisuje:
 
 - `results/dijkstra_<topologia>.csv`: koszt, liczbę skoków i czas dla każdej pary;
 - `results/dijkstra_failures_<topologia>.csv`: koszt przed i po awarii pierwszego łącza na

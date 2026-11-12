@@ -14,7 +14,7 @@ import networkx as nx
 
 from src.config import HOP_DELAY_MS, MAX_MISSING_COORDS_FRAC, ROUTE_FACTOR, SPEED_KM_PER_MS
 
-DATA_DIR = Path(__file__).parent.parent / "data" / "raw"
+DATA_DIR = Path(__file__).parent.parent.parent / "data" / "raw"
 EARTH_RADIUS_KM = 6371.0
 
 
