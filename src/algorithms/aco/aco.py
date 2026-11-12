@@ -42,12 +42,10 @@ class AntColonyRouteFinder:
         return 1.0
 
     def _set_pheromone(self, u, v, val):
-        if (u, v) in self.pheromones:
-            self.pheromones[(u, v)] = val
-        elif (v, u) in self.pheromones:
-            self.pheromones[(v, u)] = val
+        self.pheromones[(u, v)] = val
+        self.pheromones[(v, u)] = val
 
-    def find_route(self, start, target, num_ants: int = 20, num_iterations: int = 50) -> tuple[RouteResult]:
+    def find_route(self, start, target, num_ants: int = 20, num_iterations: int = 50) -> RouteResult:
         start_time = time.perf_counter()
         
         best_path = None
@@ -142,20 +140,22 @@ class AntColonyRouteFinder:
             cost += self.graph[u][v].get('weight', 1.0)
         return cost
 
-    def reroute(self, new_graph: nx.Graph, start, target) -> RouteResult:
+    def reroute(self, new_graph: nx.Graph, start, target, num_ants: int = 10, num_iterations: int = 10) -> RouteResult:
         """
-        rerouting - aktualizuje sieć po przykładowo awarii 
+        rerouting - aktualizuje sieć po przykładowo awarii
         i pozwala mrówkom szybko przystosować się do nowych warunków z zachowaniem dotychczasowej pamięci, czyli feromonów.
         """
         self.graph = new_graph
-        
+
+        for u, v in list(self.pheromones):
+            if not self.graph.has_edge(u, v):
+                del self.pheromones[(u, v)]
+
         current_edges = set(self.graph.edges())
-        tracked_edges = set(self.pheromones.keys())
-        
         for u, v in current_edges:
             if (u, v) not in self.pheromones and (v, u) not in self.pheromones:
                 weight = self.graph[u][v].get('weight', 1.0)
-                self.pheromones[(u, v)] = 1.0 / (weight * max(len(current_edges), 1))
-                
-        result = self.find_route(start, target, num_ants=10, num_iterations=10)
+                self._set_pheromone(u, v, 1.0 / (weight * max(len(current_edges), 1)))
+
+        result = self.find_route(start, target, num_ants=num_ants, num_iterations=num_iterations)
         return result

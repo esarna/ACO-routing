@@ -100,3 +100,27 @@ def test_time_is_in_ms(simple_graph):
 
     assert 0 < result.time <= wall_ms
     assert result.time == pytest.approx(wall_ms, rel=0.5)
+
+
+
+def test_reroute_drops_failed_edge_and_keeps_pheromones_symmetric(simple_graph):
+    router = AntColonyRouteFinder(simple_graph, seed=0)
+    router.find_route("A", "C", num_ants=10, num_iterations=10)
+
+    graph_after_failure = nx.restricted_view(simple_graph, [], [("A", "B")])
+    result = router.reroute(graph_after_failure, "A", "C", num_ants=10, num_iterations=10)
+
+    assert ("A", "B") not in router.pheromones
+    assert ("B", "A") not in router.pheromones
+    assert all(router.pheromones[(u, v)] == router.pheromones[(v, u)] for u, v in router.pheromones)
+    assert result.path is not None
+    assert ("A", "B") not in zip(result.path, result.path[1:])
+
+
+def test_reroute_uses_given_number_of_iterations(simple_graph):
+    router = AntColonyRouteFinder(simple_graph, seed=0)
+    router.find_route("A", "C", num_ants=10, num_iterations=10)
+
+    result = router.reroute(simple_graph, "A", "C", num_ants=5, num_iterations=7)
+
+    assert len(result.history) == 7
