@@ -55,6 +55,6 @@ if __name__ == '__main__':
         Path("results").mkdir(exist_ok=True)
         baseline = run_baseline(graph, pairs, topology)
         baseline.to_csv(f"results/dijkstra_{topology}.csv", index=False)
-        scenerios = run_failure_scenarios(graph, pairs, topology)
-        scenerios.to_csv(f"results/dijkstra_failures_{topology}.csv", index=False)
+        scenarios = run_failure_scenarios(graph, pairs, topology)
+        scenarios.to_csv(f"results/dijkstra_failures_{topology}.csv", index=False)
 

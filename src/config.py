@@ -2,5 +2,5 @@ HOP_DELAY_MS = 0.5
 ROUTE_FACTOR = 1.4
 SPEED_KM_PER_MS = 200.0
 MAX_MISSING_COORDS_FRAC = 0.11
-SEEDS = list(range(30))
+SEEDS = list(range(10))
 TOPOLOGIES = ["Ans", "Geant2010", "Deltacom"]

@@ -26,6 +26,22 @@ def graph_after_failure(graph, failed_edges=(), failed_nodes=()):
     return nx.restricted_view(graph, failed_nodes, failed_edges)
 
 
+def choose_failed_element(path, failure_kind, seed):
+    if failure_kind == "edge":
+        return choose_failed_edge(path, seed)
+    if failure_kind == "node":
+        return choose_failed_node(path, seed)
+    raise ValueError(f"Nieznany rodzaj awarii: {failure_kind}")
+
+
+def apply_failure(graph, failure_kind, failed_element):
+    if failure_kind == "edge":
+        return graph_after_failure(graph, failed_edges=[failed_element])
+    if failure_kind == "node":
+        return graph_after_failure(graph, failed_nodes=[failed_element])
+    raise ValueError(f"Nieznany rodzaj awarii: {failure_kind}")
+
+
 def result_row(scenario, algorithm, phase, result, optimal_cost, route_survived=None):
     found = result.path is not None
     return {
@@ -49,12 +65,7 @@ def run_scenario(graph, topology, source, target, failure_kind, seed,
     aco = AntColonyRouteFinder(graph, seed=seed, **(aco_params or {}))
     aco_before = aco.find_route(source, target, num_ants=num_ants, num_iterations=num_iterations)
 
-    if failure_kind == "edge":
-        failed_element = choose_failed_edge(dijkstra_before.path, seed)
-    elif failure_kind == "node":
-        failed_element = choose_failed_node(dijkstra_before.path, seed)
-    else:
-        raise ValueError(f"Nieznany rodzaj awarii: {failure_kind}")
+    failed_element = choose_failed_element(dijkstra_before.path, failure_kind, seed)
 
     scenario = {
         "topology": topology,
@@ -72,11 +83,7 @@ def run_scenario(graph, topology, source, target, failure_kind, seed,
     if failed_element is None:
         return rows
 
-    if failure_kind == "edge":
-        failed_graph = graph_after_failure(graph, failed_edges=[failed_element])
-    else:
-        failed_graph = graph_after_failure(graph, failed_nodes=[failed_element])
-
+    failed_graph = apply_failure(graph, failure_kind, failed_element)
     dijkstra_after = dijkstra(failed_graph, source, target)
     aco_after = aco.reroute(failed_graph, source, target,
                             num_ants=reroute_ants, num_iterations=reroute_iterations)

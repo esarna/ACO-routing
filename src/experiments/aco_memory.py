@@ -6,9 +6,9 @@ import pandas as pd
 
 from src.algorithms.aco.aco import AntColonyRouteFinder
 from src.algorithms.dijkstra.dijkstra import dijkstra
-from src.config import TOPOLOGIES
+from src.config import SEEDS, TOPOLOGIES
 from src.metrics import adaptation_iteration, cost_ratio
-from src.simulation import choose_failed_edge, choose_failed_node, graph_after_failure
+from src.simulation import apply_failure, choose_failed_element
 from src.structures_and_data.pairs import sample_pairs
 from src.structures_and_data.topology import load_topology
 
@@ -40,23 +40,13 @@ def compare_warm_cold(graph, topology, source, target, failure_kind, seed, rerou
     aco = AntColonyRouteFinder(graph, seed=seed, **aco_params)
     aco_before = aco.find_route(source, target, num_ants=num_ants, num_iterations=num_iterations)
 
-    if failure_kind == "edge":
-        failed_element = choose_failed_edge(aco_before.path, seed)
-    elif failure_kind == "node":
-        failed_element = choose_failed_node(aco_before.path, seed)
-    else:
-        raise ValueError(f"Nieznany rodzaj awarii: {failure_kind}")
-
     if aco_before.path is None:
         return [], "no_initial_aco_route"
+    failed_element = choose_failed_element(aco_before.path, failure_kind, seed)
     if failed_element is None:
         return [], "no_failure_element"
 
-    if failure_kind == "edge":
-        failed_graph = graph_after_failure(graph, failed_edges=[failed_element])
-    else:
-        failed_graph = graph_after_failure(graph, failed_nodes=[failed_element])
-
+    failed_graph = apply_failure(graph, failure_kind, failed_element)
     dijkstra_after = dijkstra(failed_graph, source, target)
     optimal_after = dijkstra_after.cost if dijkstra_after.path is not None else None
 
@@ -177,7 +167,7 @@ def summarize_pairs(raw):
 if __name__ == "__main__":
     Path("results").mkdir(exist_ok=True)
     for topology in TOPOLOGIES:
-        raw, counts = run_experiment(topology, n_pairs=10, seeds=range(10))
+        raw, counts = run_experiment(topology, n_pairs=10, seeds=SEEDS)
         variants = summarize_variants(raw)
         pairs = summarize_pairs(raw)
 

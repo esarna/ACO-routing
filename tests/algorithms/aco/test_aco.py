@@ -1,6 +1,5 @@
 import pytest
 import networkx as nx
-from dataclasses import dataclass
 from src.algorithms.aco.aco import AntColonyRouteFinder
 
 @pytest.fixture
