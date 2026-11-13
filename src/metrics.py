@@ -1,5 +1,8 @@
 import math
 
+OPTIMAL_RATIO = 1.000001
+TIE_TOLERANCE = 1e-9
+
 
 def cost_ratio(cost, optimal_cost):
     if cost is None or optimal_cost is None or math.isinf(cost) or math.isinf(optimal_cost):

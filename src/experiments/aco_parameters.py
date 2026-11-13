@@ -1,0 +1,218 @@
+import random
+import time
+from pathlib import Path
+
+import networkx as nx
+import pandas as pd
+
+from src.algorithms.aco.aco import AntColonyRouteFinder
+from src.algorithms.dijkstra.dijkstra import dijkstra
+from src.config import SEEDS, TOPOLOGIES
+from src.metrics import OPTIMAL_RATIO, TIE_TOLERANCE, adaptation_iteration, cost_ratio, route_hops
+from src.simulation import apply_failure, choose_failed_element
+from src.structures_and_data.pairs import sample_pairs
+from src.structures_and_data.topology import load_topology
+
+BASELINE = {
+    "alpha": 1.0,
+    "beta": 2.0,
+    "rho": 0.1,
+    "q": 100.0,
+    "reroute_ants": 10,
+}
+VARIATIONS = {
+    "alpha": [0.5, 2.0],
+    "beta": [1.0, 4.0],
+    "rho": [0.05, 0.3],
+    "reroute_ants": [20, 40],
+}
+PRE_ANTS = 20
+PRE_ITERATIONS = 50
+REROUTE_ITERATIONS = 100
+CHECKPOINTS = (10, 20, 50, 100)
+FAILURE_SEED = 0
+SCENARIO_FIELDS = ["topology", "scenario_id", "source", "target", "failure_kind", "failed_element"]
+
+
+def configurations():
+    configs = [{"config": "baseline", "param": "baseline", "value": None, **BASELINE}]
+    for param, values in VARIATIONS.items():
+        for value in values:
+            configs.append({"config": f"{param}={value}", "param": param, "value": value, **BASELINE, param: value})
+    return configs
+
+
+def scenario_id(source, target, failure_kind, failed_element):
+    element = f"{failed_element[0]}->{failed_element[1]}" if failure_kind == "edge" else failed_element
+    return f"{source}->{target}|{failure_kind}:{element}"
+
+
+def build_scenarios(graph, topology, n_pairs, failure_kinds=("edge", "node")):
+    scenarios = []
+    counts = {kind: {"topology": topology, "failure_kind": kind, "attempted": 0,
+                     "no_failure_element": 0, "disconnected": 0, "kept": 0}
+              for kind in failure_kinds}
+    for pair_index, (source, target) in enumerate(sample_pairs(graph, n_pairs, seed=0)):
+        dijkstra_before = dijkstra(graph, source, target)
+        failure_seed = FAILURE_SEED + pair_index
+        for failure_kind in failure_kinds:
+            kind_counts = counts[failure_kind]
+            kind_counts["attempted"] += 1
+            failed_element = choose_failed_element(dijkstra_before.path, failure_kind, failure_seed)
+            if failed_element is None:
+                kind_counts["no_failure_element"] += 1
+                continue
+            dijkstra_after = dijkstra(apply_failure(graph, failure_kind, failed_element), source, target)
+            if dijkstra_after.path is None:
+                kind_counts["disconnected"] += 1
+                continue
+            kind_counts["kept"] += 1
+            scenarios.append({
+                "topology": topology,
+                "scenario_id": scenario_id(source, target, failure_kind, failed_element),
+                "source": source,
+                "target": target,
+                "failure_kind": failure_kind,
+                "failed_element": failed_element,
+                "optimal_before": dijkstra_before.cost,
+                "optimal_after": dijkstra_after.cost,
+                "optimal_hops_after": route_hops(dijkstra_after.path),
+            })
+
+    scenario_ids = [scenario["scenario_id"] for scenario in scenarios]
+    if len(scenario_ids) != len(set(scenario_ids)):
+        raise ValueError(f"{topology}: scenario_id nie są unikalne")
+    return scenarios, pd.DataFrame(counts.values())
+
+
+def run_configuration(graph, scenario, config, seed):
+    source, target = scenario["source"], scenario["target"]
+    aco = AntColonyRouteFinder(graph, alpha=config["alpha"], beta=config["beta"],
+                               rho=config["rho"], q=config["q"], seed=seed)
+    aco_before = aco.find_route(source, target, num_ants=PRE_ANTS, num_iterations=PRE_ITERATIONS)
+
+    failed_graph = apply_failure(graph, scenario["failure_kind"], scenario["failed_element"])
+    failure_hit_aco_route = aco_before.path is not None and not nx.is_path(failed_graph, aco_before.path)
+
+    reroute_start = time.perf_counter()
+    aco.rng = random.Random(1000 + seed)
+    aco_after = aco.reroute(failed_graph, source, target,
+                            num_ants=config["reroute_ants"], num_iterations=REROUTE_ITERATIONS)
+    time_ms = (time.perf_counter() - reroute_start) * 1000
+
+    optimal_cost = scenario["optimal_after"]
+    found = aco_after.path is not None
+    iteration = adaptation_iteration(aco_after.history, optimal_cost)
+    row = {
+        **{field: scenario[field] for field in SCENARIO_FIELDS},
+        "seed": seed,
+        **config,
+        "found_before": aco_before.path is not None,
+        "cost_ratio_before": cost_ratio(aco_before.cost, scenario["optimal_before"]),
+        "failure_hit_aco_route": failure_hit_aco_route,
+        "found": found,
+        "cost": aco_after.cost if found else None,
+        "optimal_cost": optimal_cost,
+        "cost_ratio": cost_ratio(aco_after.cost, optimal_cost),
+        "route_hops": route_hops(aco_after.path),
+        "adaptation_iteration": iteration,
+        "adaptation_success": iteration is not None,
+        "time_ms": time_ms,
+    }
+    for checkpoint in CHECKPOINTS:
+        best_cost = aco_after.history[checkpoint - 1]["best_cost"]
+        row[f"found_at_{checkpoint}"] = best_cost is not None
+        row[f"cost_ratio_at_{checkpoint}"] = cost_ratio(best_cost, optimal_cost)
+    return row
+
+
+def summarize_configurations(raw):
+    summary = []
+    for (topology, config), group in raw.groupby(["topology", "config"], sort=False):
+        adapted = group[group["adaptation_success"]]
+        hit = group[group["failure_hit_aco_route"]]
+        adapted_when_hit = hit[hit["adaptation_success"]]
+        row = {
+            "topology": topology,
+            "config": config,
+            "count": len(group),
+            "found_rate": group["found"].mean(),
+            "optimal_rate": (group["cost_ratio"] <= OPTIMAL_RATIO).mean(),
+            "median_cost_ratio": group["cost_ratio"].median(),
+            "adaptation_success_rate": group["adaptation_success"].mean(),
+            "median_adaptation_iteration": adapted["adaptation_iteration"].median(),
+            "median_time_ms": group["time_ms"].median(),
+            "failure_hit_rate": group["failure_hit_aco_route"].mean(),
+            "found_rate_when_hit": hit["found"].mean(),
+            "median_cost_ratio_when_hit": hit["cost_ratio"].median(),
+            "adaptation_success_rate_when_hit": hit["adaptation_success"].mean(),
+            "median_adaptation_iteration_when_hit": adapted_when_hit["adaptation_iteration"].median(),
+        }
+        for checkpoint in CHECKPOINTS:
+            row[f"found_rate_at_{checkpoint}"] = group[f"found_at_{checkpoint}"].mean()
+            row[f"median_cost_ratio_at_{checkpoint}"] = group[f"cost_ratio_at_{checkpoint}"].median()
+        row["found_rate_before"] = group["found_before"].mean()
+        row["median_cost_ratio_before"] = group["cost_ratio_before"].median()
+        summary.append(row)
+    return pd.DataFrame(summary)
+
+
+def compare_with_baseline(raw):
+    key = ["topology", "scenario_id", "seed"]
+    baseline = raw[raw["config"] == "baseline"][key + ["found", "cost_ratio"]]
+    alternatives = raw[raw["config"] != "baseline"]
+
+    comparison = []
+    for (topology, config), group in alternatives.groupby(["topology", "config"], sort=False):
+        paired = group[key + ["found", "cost_ratio"]].merge(
+            baseline, on=key, suffixes=("_config", "_baseline"), validate="one_to_one")
+        both = paired[paired["found_config"] & paired["found_baseline"]]
+        delta = both["cost_ratio_baseline"] - both["cost_ratio_config"]
+        comparison.append({
+            "topology": topology,
+            "config": config,
+            "pairs": len(paired),
+            "both_found": len(both),
+            "config_only_found": (paired["found_config"] & ~paired["found_baseline"]).sum(),
+            "baseline_only_found": (~paired["found_config"] & paired["found_baseline"]).sum(),
+            "neither_found": (~paired["found_config"] & ~paired["found_baseline"]).sum(),
+            "config_better": (delta > TIE_TOLERANCE).sum(),
+            "baseline_better": (delta < -TIE_TOLERANCE).sum(),
+            "tie": (delta.abs() <= TIE_TOLERANCE).sum(),
+            "median_delta_cost_ratio": delta.median(),
+        })
+    return pd.DataFrame(comparison)
+
+
+def run_experiment(topology, n_pairs, seeds, failure_kinds=("edge", "node")):
+    graph = load_topology(topology)
+    scenarios, counts = build_scenarios(graph, topology, n_pairs, failure_kinds)
+    rows = [run_configuration(graph, scenario, config, seed)
+            for config in configurations()
+            for scenario in scenarios
+            for seed in seeds]
+    raw = pd.DataFrame(rows)
+    return pd.DataFrame(scenarios), counts, raw, summarize_configurations(raw), compare_with_baseline(raw)
+
+
+if __name__ == "__main__":
+    Path("results").mkdir(exist_ok=True)
+    for topology in TOPOLOGIES:
+        scenarios, counts, raw, summary, vs_baseline = run_experiment(topology, n_pairs=20, seeds=SEEDS)
+
+        scenarios.to_csv(f"results/aco_parameters_scenarios_{topology}.csv", index=False)
+        counts.to_csv(f"results/aco_parameters_counts_{topology}.csv", index=False)
+        raw.to_csv(f"results/aco_parameters_raw_{topology}.csv", index=False)
+        summary.to_csv(f"results/aco_parameters_summary_{topology}.csv", index=False)
+        vs_baseline.to_csv(f"results/aco_parameters_vs_baseline_{topology}.csv", index=False)
+
+        with pd.option_context("display.width", 200, "display.max_columns", None, "display.precision", 3):
+            print(f"== {topology} ==")
+            print(counts.to_string(index=False))
+            print()
+            print(summary[["config", "count", "found_rate", "optimal_rate", "median_cost_ratio",
+                           "found_rate_at_10", "median_cost_ratio_at_10", "median_time_ms"]].to_string(index=False))
+            print()
+            print(vs_baseline[["config", "both_found", "config_only_found", "baseline_only_found",
+                               "config_better", "baseline_better", "tie", "median_delta_cost_ratio"]].to_string(index=False))
+            print()

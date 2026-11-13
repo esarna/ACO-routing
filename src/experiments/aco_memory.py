@@ -7,13 +7,10 @@ import pandas as pd
 from src.algorithms.aco.aco import AntColonyRouteFinder
 from src.algorithms.dijkstra.dijkstra import dijkstra
 from src.config import SEEDS, TOPOLOGIES
-from src.metrics import adaptation_iteration, cost_ratio
+from src.metrics import OPTIMAL_RATIO, TIE_TOLERANCE, adaptation_iteration, cost_ratio
 from src.simulation import apply_failure, choose_failed_element
 from src.structures_and_data.pairs import sample_pairs
 from src.structures_and_data.topology import load_topology
-
-OPTIMAL_RATIO = 1.000001
-TIE_TOLERANCE = 1e-9
 
 
 def variant_row(scenario, algorithm, result, optimal_cost, time_ms):
