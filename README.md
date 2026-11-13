@@ -11,6 +11,7 @@ Sprawdzamy koszt znalezionych tras, czas obliczeń i reakcję na awarię łącza
 | Dane i model sieci (graf ważony) | `src/structures_and_data/topology.py` |
 | Dijkstra + ponowne wyznaczanie trasy po awarii | `src/algorithms/dijkstra/dijkstra.py` |
 | Eksperymenty bazowe dla Dijkstry | `src/experiments/dijkstra_baseline.py` |
+| Eksperymenty bazowe dla ACO (ten sam format co Dijkstra) | `src/experiments/aco_baseline.py` |
 | Algorytm ACO | `src/algorithms/aco/aco.py` |
 | Eksperyment ACO po awarii: z feromonami vs od zera (warm vs cold) | `src/experiments/aco_memory.py` |
 | Eksperymenty parametrów ACO | do zrobienia |
@@ -77,6 +78,7 @@ Wyniki zapisują się do `results/`:
 
 ```bash
 python -m src.experiments.dijkstra_baseline   # trasy bazowe + awaria łącza, CSV dla każdej topologii
+python -m src.experiments.aco_baseline        # to samo dla ACO (10 seedów na parę), ok. 2 min
 python -m src.experiments.aco_memory          # ACO po awarii: warm vs cold, ok. 1 min
 ```
 
@@ -120,6 +122,7 @@ src/algorithms/aco/
     __main__.py             jedna trasa z linii poleceń
 src/experiments/
     dijkstra_baseline.py    Dijkstra: trasy bazowe i awaria łącza na trasie
+    aco_baseline.py         ACO: trasy bazowe i ta sama awaria łącza co u Dijkstry
     aco_memory.py           ACO po awarii: z zachowanymi feromonami (warm) vs od zera (cold)
 src/structures_and_data/
     topology.py             wczytywanie topologii jako grafu ważonego (wspólne wejście)
@@ -210,6 +213,20 @@ Algorytmy zwracają `RouteResult` (`src/structures_and_data/result.py`):
 - `results/dijkstra_failures_<topologia>.csv`: koszt przed i po awarii pierwszego łącza na
   trasie. Jeśli awaria odcina źródło od reszty sieci, jest `disconnected = True`, a
   `cost_ratio` wynosi `inf`. Takie wiersze trzeba pominąć przy liczeniu średnich.
+
+`src/experiments/aco_baseline.py` robi to samo dla ACO, na tych samych 100 parach i dla każdego seeda
+z `SEEDS` (0–9). Budżet jest taki jak w symulatorze: 20 mrówek × 50 iteracji, po awarii reroute 10 × 10
+z zachowanymi feromonami. Zapisuje:
+
+- `results/aco_<topologia>.csv`: te same kolumny co `dijkstra_<topologia>.csv` oraz `seed`, `found`,
+  `optimal_cost` (koszt Dijkstry) i `cost_ratio` (ACO / optimum);
+- `results/aco_failures_<topologia>.csv`: awaria **tego samego łącza** co w `dijkstra_failures_*.csv`
+  (pierwsze łącze trasy Dijkstry), więc wiersze łączą się po `(topology, source, target)`. Kolumny są
+  te same co u Dijkstry, a `cost_ratio` to koszt po awarii / koszt przed. Dodatkowo są `seed`,
+  `found_after`, `failure_hit_aco_route` (czy awaria trafiła w trasę ACO), `route_survived` (stara trasa
+  ACO przetrwała i była tańsza od wyniku reroute, tak jak w symulatorze), `optimal_after`,
+  `cost_ratio_vs_optimal` i `adaptation_iteration`. Pary, dla których ACO przed awarią nie znalazło
+  trasy, są pomijane.
 
 `src/experiments/aco_memory.py` dla każdej topologii bierze 10 par i seedy 0–9, uszkadza łącze lub
 węzeł na trasie ACO i porównuje ACO z zachowanymi feromonami (warm) z ACO od zera (cold) przy tym
