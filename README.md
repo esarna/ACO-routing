@@ -16,7 +16,8 @@ Sprawdzamy koszt znalezionych tras, czas obliczeń i reakcję na awarię łącza
 | Eksperyment ACO po awarii: z feromonami vs od zera (warm vs cold) | `src/experiments/aco_memory.py` |
 | Eksperymenty parametrów ACO | do zrobienia |
 | Symulator awarii łącza lub węzła (Dijkstra i ACO przed i po awarii) | `src/simulation.py`, `run_simulation.py` |
-| Porównanie i wizualizacje | do zrobienia |
+| Wizualizacja scenariusza awarii (Dijkstra i ACO obok siebie, pygame) | `src/visualization/`, `run_visualization.py` |
+| Porównanie zbiorcze i wykresy do sprawozdania | do zrobienia |
 
 ## Uruchomienie
 
@@ -72,6 +73,22 @@ Jeśli `source` i `target` nie zostaną podane, para węzłów jest losowana z `
 Program wypisuje trasę, koszt, czas i stosunek do optimum dla obu algorytmów przed i po awarii.
 ACO po awarii korzysta z feromonów zebranych przed nią.
 
+### Wizualizacja
+
+Jeden scenariusz awarii w oknie pygame: po lewej Dijkstra, po prawej ACO (grubość łącza oznacza
+ilość feromonu, niebieska linia to najlepsza dotąd trasa). Pod spodem są wykres najlepszego kosztu
+w kolejnych iteracjach ACO, z optimum Dijkstry jako linią przerywaną, oraz tabela z kosztem, stosunkiem
+do optimum, liczbą skoków i czasem obu algorytmów przed awarią i po niej.
+
+```bash
+python run_visualization.py Geant2010 0 20 --failure edge
+python run_visualization.py Geant2010 16 25 --failure node --speed 5
+```
+
+Argumenty są takie same jak w `run_simulation.py`, a `--speed` to liczba iteracji ACO na sekundę
+(domyślnie 10). Wynik jest identyczny z `run_simulation.py` dla tych samych argumentów. Sterowanie:
+spacja to pauza, strzałki przesuwają o jedną iterację, `R` zaczyna od nowa, `Esc` zamyka okno.
+
 ### Eksperymenty
 
 Wyniki zapisują się do `results/`:
@@ -107,6 +124,7 @@ Katalog `results/` jest w `.gitignore`. Wyniki generuje się lokalnie.
 run_dijkstra.py             jedna trasa Dijkstrą (wywołuje src/algorithms/dijkstra/__main__.py)
 run_aco.py                  jedna trasa ACO (wywołuje src/algorithms/aco/__main__.py)
 run_simulation.py           jeden scenariusz awarii: Dijkstra i ACO przed i po awarii
+run_visualization.py        ten sam scenariusz w oknie pygame
 
 data/raw/                   topologie z Topology Zoo (.graphml)
 data/survey.csv             statystyki wszystkich topologii (wynik src/structures_and_data/survey.py)
@@ -124,6 +142,9 @@ src/experiments/
     dijkstra_baseline.py    Dijkstra: trasy bazowe i awaria łącza na trasie
     aco_baseline.py         ACO: trasy bazowe i ta sama awaria łącza co u Dijkstry
     aco_memory.py           ACO po awarii: z zachowanymi feromonami (warm) vs od zera (cold)
+src/visualization/
+    frames.py               przebieg scenariusza rozpisany na klatki (jedna iteracja ACO = klatka)
+    app.py                  okno pygame: dwa panele z grafem, wykres zbieżności, tabela
 src/structures_and_data/
     topology.py             wczytywanie topologii jako grafu ważonego (wspólne wejście)
     result.py               RouteResult: wspólny format wyniku algorytmów
@@ -132,6 +153,8 @@ src/structures_and_data/
 
 tests/test_topology.py      testy topologii i modelu opóźnień
 tests/test_simulation.py    testy integracyjne symulatora (awaria łącza i węzła)
+tests/test_visualization.py zgodność klatek z symulatorem, rysowanie bez okna
+tests/test_aco_baseline.py  wyniki ACO w formacie Dijkstry
 tests/algorithms/dijkstra/  testy Dijkstry
 tests/algorithms/aco/       testy ACO
 ```
