@@ -19,7 +19,7 @@ def main():
     parser.add_argument("target", nargs="?")
     parser.add_argument("--failure", choices=["edge", "node"], default="edge")
     parser.add_argument("--seed", type=int, default=0, help="ziarno: para wezlow, wybor awarii i losowosc mrowek")
-    parser.add_argument("--speed", type=float, default=10.0, help="iteracje ACO na sekunde")
+    parser.add_argument("--speed", type=float, default=10.0, help="kroki na sekunde na starcie (1, 2, 5, 10, 20 albo 40)")
     args = parser.parse_args()
 
     graph = load_topology(args.topology)

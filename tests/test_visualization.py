@@ -2,9 +2,11 @@ import os
 
 import pytest
 
+from src.algorithms.dijkstra.dijkstra import dijkstra
 from src.simulation import run_scenario
+from src.structures_and_data.pairs import sample_pairs
 from src.structures_and_data.topology import load_topology
-from src.visualization.frames import simulate
+from src.visualization.frames import dijkstra_trace, simulate
 
 SCENARIOS = [("Geant2010", "0", "20", "edge"), ("Geant2010", "16", "25", "node")]
 
@@ -24,6 +26,33 @@ def test_frames_match_run_scenario(topology, source, target, failure_kind):
     assert sim.dijkstra_after.cost == rows[("dijkstra", "after")]["cost"]
 
 
+@pytest.mark.parametrize("topology", ["Ans", "Geant2010"])
+def test_dijkstra_trace_ends_with_same_route_as_dijkstra(topology):
+    graph = load_topology(topology)
+    for source, target in sample_pairs(graph, n_pairs=30, seed=0):
+        trace = dijkstra_trace(graph, source, target)
+        last = trace.steps[-1]
+        assert last.current == target
+        prev = {v: p for p, v in last.tree}
+        path = [target]
+        while path[-1] != source:
+            path.append(prev[path[-1]])
+        assert path[::-1] == dijkstra(graph, source, target).path
+        visited = [step.current for step in trace.steps]
+        assert len(visited) == len(set(visited))
+
+
+@pytest.mark.parametrize("topology, source, target, failure_kind", SCENARIOS)
+def test_ticks_cover_both_algorithms(topology, source, target, failure_kind):
+    sim = simulate(load_topology(topology), source, target, failure_kind, seed=0)
+    for phase, frames in (("before", sim.frames_before()), ("after", sim.frames_after())):
+        ticks = [t for t in sim.ticks if t.phase == phase]
+        assert len(ticks) == max(len(sim.trace(phase).steps), len(frames))
+        assert ticks[-1].dijkstra_step == len(sim.trace(phase).steps) - 1
+        assert sim.frames[ticks[-1].aco_frame] is frames[-1]
+    assert sim.ticks[sim.failure_tick()].phase == "after"
+
+
 @pytest.mark.parametrize("topology, source, target, failure_kind", SCENARIOS)
 def test_best_cost_never_increases_within_phase(topology, source, target, failure_kind):
     sim = simulate(load_topology(topology), source, target, failure_kind, seed=0)
@@ -38,17 +67,47 @@ def test_failed_edge_has_no_pheromone_after_failure():
     assert frozenset(sim.failed_element) not in sim.frames_after()[0].pheromones
 
 
-def test_renderer_draws_every_frame():
+@pytest.fixture
+def pygame_module():
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     pygame = pytest.importorskip("pygame")
-    from src.visualization.app import HEIGHT, WIDTH, Renderer
-
     pygame.init()
-    try:
-        surface = pygame.Surface((WIDTH, HEIGHT))
-        sim = simulate(load_topology("Ans"), "0", "10", "node", seed=0)
-        renderer = Renderer(sim, "Ans")
-        for index in range(len(sim.frames)):
-            renderer.draw(surface, index, paused=False)
-    finally:
-        pygame.quit()
+    yield pygame
+    pygame.quit()
+
+
+def test_player_controls(pygame_module):
+    from src.visualization.app import Player
+
+    sim = simulate(load_topology("Ans"), "0", "10", "edge", seed=0)
+    player = Player(sim.ticks)
+    player.update(0.5 / player.speed)
+    assert player.index == 0
+    player.update(0.6 / player.speed)
+    assert player.index == 1
+
+    player.press_step(1)
+    assert not player.playing and player.index == 2
+    player.update(1.0)
+    assert player.index > 3
+    player.release_step()
+    held = player.index
+    player.update(1.0)
+    assert player.index == held
+
+    player.seek(10_000)
+    assert player.index == player.last
+    player.toggle()
+    assert player.playing and player.index == 0
+
+
+def test_renderer_draws_every_tick(pygame_module):
+    from src.visualization.app import HEIGHT, WIDTH, Player, Renderer
+
+    surface = pygame_module.Surface((WIDTH, HEIGHT))
+    sim = simulate(load_topology("Ans"), "0", "10", "node", seed=0)
+    renderer = Renderer(sim, "Ans")
+    player = Player(sim.ticks)
+    for index in range(len(sim.ticks)):
+        player.seek(index)
+        renderer.draw(surface, player)

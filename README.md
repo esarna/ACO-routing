@@ -75,19 +75,44 @@ ACO po awarii korzysta z feromonów zebranych przed nią.
 
 ### Wizualizacja
 
-Jeden scenariusz awarii w oknie pygame: po lewej Dijkstra, po prawej ACO (grubość łącza oznacza
-ilość feromonu, niebieska linia to najlepsza dotąd trasa). Pod spodem są wykres najlepszego kosztu
-w kolejnych iteracjach ACO, z optimum Dijkstry jako linią przerywaną, oraz tabela z kosztem, stosunkiem
-do optimum, liczbą skoków i czasem obu algorytmów przed awarią i po niej.
+Jeden scenariusz awarii w oknie pygame. Oba algorytmy są animowane krok po kroku, każdy panel
+ma własną legendę:
+
+- **Dijkstra (lewo):** jeden krok to zdjęcie jednego węzła z kolejki. Widać węzły odwiedzone, węzły
+  w kolejce, łącza sprawdzane w danym kroku i drzewo najkrótszych ścieżek. Po dojściu do celu
+  pokazuje się trasa.
+- **ACO (prawo):** jeden krok to jedna iteracja, czyli przejście wszystkich mrówek. Grubość i kolor
+  łącza oznaczają ilość feromonu, niebieska linia to najlepsza dotąd trasa. W nagłówku są
+  parametry: α, β, ρ, Q oraz liczba mrówek i iteracji.
+
+Oba algorytmy robią po jednym kroku na raz. Ten, który skończy wcześniej, czeka na swoim wyniku,
+a potem następuje awaria i oba liczą trasę od nowa. Pod panelami są wykres najlepszego kosztu ACO
+(optimum Dijkstry jako linia przerywana) i tabela z kosztem, stosunkiem do optimum, liczbą skoków,
+liczbą kroków i czasem.
 
 ```bash
 python run_visualization.py Geant2010 0 20 --failure edge
 python run_visualization.py Geant2010 16 25 --failure node --speed 5
 ```
 
-Argumenty są takie same jak w `run_simulation.py`, a `--speed` to liczba iteracji ACO na sekundę
-(domyślnie 10). Wynik jest identyczny z `run_simulation.py` dla tych samych argumentów. Sterowanie:
-spacja to pauza, strzałki przesuwają o jedną iterację, `R` zaczyna od nowa, `Esc` zamyka okno.
+Argumenty są takie same jak w `run_simulation.py`, `--speed` to liczba kroków na sekundę na starcie.
+Trasy i koszty są identyczne z `run_simulation.py` dla tych samych argumentów. Ślad Dijkstry liczy
+`dijkstra_trace()` w `src/visualization/frames.py`: to kopia `dijkstra()` zapisująca stan po każdym
+kroku. Koszt i czas w tabeli pochodzą z oryginalnej `dijkstra()`.
+
+Sterowanie: na pasku są przyciski (początek, krok wstecz, start/pauza, krok dalej, koniec, wolniej,
+szybciej) i suwak, który można kliknąć albo przeciągnąć. Czerwona kreska na suwaku oznacza awarię.
+
+| Klawisz | Działanie |
+|---|---|
+| spacja | start / pauza (na końcu: od początku) |
+| ← / → | jeden krok; przytrzymanie przewija coraz szybciej (przyciski na pasku też) |
+| Shift + ← / → | 10 kroków |
+| + / - (lub ↑ / ↓) | tempo: 1, 2, 5, 10, 20, 40 kroków/s |
+| F | skok do momentu awarii |
+| Home / End | początek / koniec |
+| R | od początku z odtwarzaniem |
+| Esc | wyjście |
 
 ### Eksperymenty
 
@@ -143,8 +168,8 @@ src/experiments/
     aco_baseline.py         ACO: trasy bazowe i ta sama awaria łącza co u Dijkstry
     aco_memory.py           ACO po awarii: z zachowanymi feromonami (warm) vs od zera (cold)
 src/visualization/
-    frames.py               przebieg scenariusza rozpisany na klatki (jedna iteracja ACO = klatka)
-    app.py                  okno pygame: dwa panele z grafem, wykres zbieżności, tabela
+    frames.py               przebieg scenariusza rozpisany na kroki (ślad Dijkstry, iteracje ACO, oś czasu)
+    app.py                  okno pygame: dwa panele z legendą, wykres zbieżności, tabela, pasek odtwarzania
 src/structures_and_data/
     topology.py             wczytywanie topologii jako grafu ważonego (wspólne wejście)
     result.py               RouteResult: wspólny format wyniku algorytmów
