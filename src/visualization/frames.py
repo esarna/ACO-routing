@@ -6,7 +6,8 @@
 - ACO: jeden krok = jedna iteracja (find_route(..., num_iterations=1)). Feromony i generator losowy
   zostają w obiekcie, więc wynik jest taki sam jak w src/simulation.py: run_scenario().
 - Oś czasu (ticks): w każdej fazie oba algorytmy robią po jednym kroku na tick. Ten, który skończy
-  wcześniej, stoi na swoim ostatnim kroku.
+  wcześniej, stoi na swoim ostatnim kroku. Krok 0 / iteracja 0 to stan początkowy fazy (Dijkstra:
+  w kolejce tylko źródło; ACO: feromony przed wyjściem mrówek).
 """
 import heapq
 import math
@@ -24,7 +25,7 @@ ACO_DEFAULTS = {"alpha": 1.0, "beta": 2.0, "rho": 0.1, "q": 100.0}
 
 @dataclass
 class DijkstraStep:
-    current: str               # węzeł zdjęty z kolejki w tym kroku
+    current: str | None        # węzeł zdjęty z kolejki w tym kroku (None w kroku 0)
     distance: float            # jego odległość od źródła
     visited: frozenset         # węzły z ustaloną odległością (łącznie z current)
     frontier: frozenset        # węzły w kolejce (odległość tymczasowa)
@@ -43,7 +44,7 @@ class DijkstraTrace:
 @dataclass
 class Frame:
     phase: str                 # "before" albo "after"
-    iteration: int             # numer iteracji w fazie, od 1
+    iteration: int             # numer iteracji w fazie; 0 = stan przed pierwszą iteracją
     pheromones: dict           # frozenset({u, v}) -> feromon na łączu
     best_path: list | None     # najlepsza dotąd trasa ACO w tej fazie
     best_cost: float | None
@@ -93,7 +94,8 @@ class Simulation:
         """Pierwsza iteracja po awarii, w której ACO jest w granicach 5% od optimum."""
         if self.dijkstra_after is None or self.dijkstra_after.path is None:
             return None
-        history = [{"iteration": f.iteration - 1, "best_cost": f.best_cost} for f in self.frames_after()]
+        history = [{"iteration": f.iteration - 1, "best_cost": f.best_cost}
+                   for f in self.frames_after() if f.iteration > 0]
         return adaptation_iteration(history, self.dijkstra_after.cost)
 
 
@@ -104,7 +106,7 @@ def dijkstra_trace(graph, source, target, weight="weight"):
     visited = set()
     heap = [(0, 0, source)]
     counter = 1
-    steps = []
+    steps = [DijkstraStep(None, 0.0, frozenset(), frozenset({source}), (), ())]
     while heap:
         d, _, u = heapq.heappop(heap)
         if u in visited:
@@ -135,8 +137,8 @@ def pheromone_snapshot(aco):
     return {frozenset((u, v)): aco.pheromones[(u, v)] for u, v in aco.graph.edges()}
 
 
-def run_phase(aco, phase, source, target, num_ants, num_iterations, first_step):
-    frames = []
+def run_phase(aco, phase, source, target, num_ants, num_iterations, first_step, initial_pheromones):
+    frames = [Frame(phase, 0, initial_pheromones, None, None, 0.0)]
     best_path, best_cost, total_time = None, math.inf, 0.0
     for i in range(num_iterations):
         step = first_step if i == 0 else aco.find_route
@@ -164,7 +166,8 @@ def simulate(graph, source, target, failure_kind, seed, aco_params=None,
     params = {**ACO_DEFAULTS, **(aco_params or {})}
     dijkstra_before = dijkstra_trace(graph, source, target)
     aco = AntColonyRouteFinder(graph, seed=seed, **params)
-    before = run_phase(aco, "before", source, target, num_ants, num_iterations, aco.find_route)
+    before = run_phase(aco, "before", source, target, num_ants, num_iterations, aco.find_route,
+                       pheromone_snapshot(aco))
     phases = [("before", dijkstra_before, before)]
     frames = list(before)
 
@@ -178,13 +181,15 @@ def simulate(graph, source, target, failure_kind, seed, aco_params=None,
         def reroute(s, t, num_ants, num_iterations):
             return aco.reroute(failed_graph, s, t, num_ants=num_ants, num_iterations=num_iterations)
 
-        after = run_phase(aco, "after", source, target, reroute_ants, reroute_iterations, reroute)
+        # stan tuż po awarii: feromony sprzed awarii bez uszkodzonych łączy (tak robi reroute())
+        surviving = {e: tau for e, tau in before[-1].pheromones.items() if failed_graph.has_edge(*e)}
+        after = run_phase(aco, "after", source, target, reroute_ants, reroute_iterations, reroute, surviving)
 
         # jak w run_scenario(): stara trasa ACO zostaje, jeśli przetrwała awarię i jest tańsza
         old_path = before[-1].best_path
         if old_path is not None and nx.is_path(failed_graph, old_path):
             surviving_cost = nx.path_weight(failed_graph, old_path, "weight")
-            for frame in after:
+            for frame in after[1:]:
                 if frame.best_cost is None or surviving_cost < frame.best_cost:
                     frame.best_path, frame.best_cost = old_path, surviving_cost
                     frame.route_survived = True

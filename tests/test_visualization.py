@@ -17,8 +17,8 @@ def test_frames_match_run_scenario(topology, source, target, failure_kind):
     sim = simulate(graph, source, target, failure_kind, seed=0)
     rows = {(r["algorithm"], r["phase"]): r for r in run_scenario(graph, topology, source, target, failure_kind, seed=0)}
 
-    assert len(sim.frames_before()) == 50
-    assert len(sim.frames_after()) == 10
+    assert [f.iteration for f in sim.frames_before()] == list(range(51))
+    assert [f.iteration for f in sim.frames_after()] == list(range(11))
     assert sim.failed_element == rows[("dijkstra", "before")]["failed_element"]
     assert sim.frames_before()[-1].best_path == rows[("aco", "before")]["path"]
     assert sim.frames_after()[-1].best_path == rows[("aco", "after")]["path"]
@@ -38,7 +38,8 @@ def test_dijkstra_trace_ends_with_same_route_as_dijkstra(topology):
         while path[-1] != source:
             path.append(prev[path[-1]])
         assert path[::-1] == dijkstra(graph, source, target).path
-        visited = [step.current for step in trace.steps]
+        assert trace.steps[0].current is None and trace.steps[0].frontier == {source}
+        visited = [step.current for step in trace.steps[1:]]
         assert len(visited) == len(set(visited))
 
 
@@ -59,6 +60,16 @@ def test_best_cost_never_increases_within_phase(topology, source, target, failur
     for frames in (sim.frames_before(), sim.frames_after()):
         costs = [f.best_cost for f in frames if f.best_cost is not None]
         assert costs == sorted(costs, reverse=True)
+
+
+def test_initial_frame_has_only_starting_pheromone():
+    graph = load_topology("Geant2010")
+    sim = simulate(graph, "0", "20", "edge", seed=0)
+    first = sim.frames_before()[0]
+    assert first.best_path is None and first.time_ms == 0
+    n_edges = graph.number_of_edges()
+    for (u, v), tau in ((tuple(e), tau) for e, tau in first.pheromones.items()):
+        assert tau == pytest.approx(1 / (graph[u][v]["weight"] * n_edges))
 
 
 def test_failed_edge_has_no_pheromone_after_failure():

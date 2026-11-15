@@ -79,24 +79,49 @@ Jeden scenariusz awarii w oknie pygame. Oba algorytmy są animowane krok po krok
 ma własną legendę:
 
 - **Dijkstra (lewo):** jeden krok to zdjęcie jednego węzła z kolejki. Widać węzły odwiedzone, węzły
-  w kolejce, łącza sprawdzane w danym kroku i drzewo najkrótszych ścieżek. Po dojściu do celu
-  pokazuje się trasa.
-- **ACO (prawo):** jeden krok to jedna iteracja, czyli przejście wszystkich mrówek. Grubość i kolor
-  łącza oznaczają ilość feromonu, niebieska linia to najlepsza dotąd trasa. W nagłówku są
-  parametry: α, β, ρ, Q oraz liczba mrówek i iteracji.
+  w kolejce, łącza sprawdzane w danym kroku (fioletowe) i drzewo najkrótszych ścieżek. Po dojściu do
+  celu pokazuje się trasa.
+- **ACO (prawo):** jeden krok to jedna iteracja, czyli przejście wszystkich mrówek. Kolor łącza oznacza
+  ilość feromonu: od turkusowego (mało) przez żółty do pomarańczowego (dużo). Skala jest liniowa i
+  wspólna dla całego przebiegu, więc widać narastanie i parowanie. Szare łącze nie ma feromonu (co
+  najwyżej dwukrotność wartości startowej, czyli żadna mrówka po nim nie przeszła albo ślad
+  wyparował). Niebieska linia to najlepsza dotąd trasa. W nagłówku są parametry: α, β, ρ, Q oraz
+  liczba mrówek i iteracji.
 
-Oba algorytmy robią po jednym kroku na raz. Ten, który skończy wcześniej, czeka na swoim wyniku,
-a potem następuje awaria i oba liczą trasę od nowa. Pod panelami są wykres najlepszego kosztu ACO
-(optimum Dijkstry jako linia przerywana) i tabela z kosztem, stosunkiem do optimum, liczbą skoków,
-liczbą kroków i czasem.
+Krok 0 to stan początkowy: w kolejce Dijkstry jest tylko źródło, a w ACO feromony mają wartość
+startową. Oba algorytmy robią po jednym kroku na raz. Ten, który skończy wcześniej, czeka na swoim
+wyniku, a potem następuje awaria i oba liczą trasę od nowa. Pod panelami są wykres najlepszego
+kosztu ACO (pomarańczowy), optimum Dijkstry (fioletowa linia przerywana) i tabela z kosztem,
+stosunkiem do optimum, liczbą skoków, liczbą kroków i czasem.
+
+| Parametr | Domyślnie | Znaczenie |
+|---|---|---|
+| `topology` | `Geant2010` | nazwa topologii z `data/raw/` |
+| `source`, `target` | losowe | id węzłów (od 0); bez nich para jest losowana z `--seed` |
+| `--failure edge\|node` | `edge` | awaria łącza albo węzła na trasie Dijkstry |
+| `--seed` | 0 | ziarno: para węzłów, wybór uszkodzonego elementu, losowość mrówek |
+| `--speed` | 10 | kroki na sekundę na starcie (1, 2, 5, 10, 20, 40) |
+| `--ants` | 20 | mrówki na iterację przed awarią |
+| `--iterations` | 50 | iteracje przed awarią |
+| `--reroute-ants` | 10 | mrówki na iterację po awarii |
+| `--reroute-iterations` | 10 | iteracje po awarii (z feromonami sprzed awarii) |
+| `--alpha` | 1 | waga feromonu przy wyborze łącza |
+| `--beta` | 2 | waga heurystyki (1 / opóźnienie łącza) |
+| `--rho` | 0.1 | parowanie: co iterację znika ułamek `rho` feromonu |
+| `--q` | 100 | ilość feromonu zostawiana przez mrówkę (dzielona przez koszt jej trasy) |
 
 ```bash
-python run_visualization.py Geant2010 0 20 --failure edge
-python run_visualization.py Geant2010 16 25 --failure node --speed 5
+python run_visualization.py Geant2010 0 20                     # awaria łącza, parametry domyślne
+python run_visualization.py Geant2010 16 25 --failure node     # awaria węzła
+python run_visualization.py Ans --seed 3 --speed 5             # mała sieć, losowa para, wolniej
+python run_visualization.py Deltacom 0 50 --ants 40 --iterations 100   # duża sieć, więcej mrówek
+python run_visualization.py Geant2010 0 20 --rho 0.3 --reroute-iterations 30   # szybsze parowanie
+python run_visualization.py Geant2010 0 20 --alpha 2 --beta 1  # mocniej feromon, słabiej heurystyka
 ```
 
-Argumenty są takie same jak w `run_simulation.py`, `--speed` to liczba kroków na sekundę na starcie.
-Trasy i koszty są identyczne z `run_simulation.py` dla tych samych argumentów. Ślad Dijkstry liczy
+Domyślne wartości to te same, których używają `run_simulation.py` i eksperymenty. Przy domyślnych
+parametrach ACO trasy i koszty są identyczne z `run_simulation.py` dla tych samych argumentów
+(`run_simulation.py` nie przyjmuje parametrów ACO). Ślad Dijkstry liczy
 `dijkstra_trace()` w `src/visualization/frames.py`: to kopia `dijkstra()` zapisująca stan po każdym
 kroku. Koszt i czas w tabeli pochodzą z oryginalnej `dijkstra()`.
 

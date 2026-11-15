@@ -38,7 +38,12 @@ OLD_ROUTE = (191, 219, 254)
 CHECK = (124, 58, 237)
 TREE = (196, 181, 253)
 FAIL = (220, 38, 38)
-PHEROMONE = (217, 119, 6)
+PHEROMONE_LOW = (20, 184, 166)          # turkus: mało feromonu
+PHEROMONE_MID = (234, 179, 8)
+PHEROMONE_HIGH = (234, 88, 12)           # pomarańczowy: dużo feromonu
+ACO_LINE = PHEROMONE_HIGH
+NODE_RADIUS = 4
+PHEROMONE_WIDTH = 3
 WHITE = (255, 255, 255)
 BUTTON = (244, 244, 245)
 BUTTON_HOVER = (228, 228, 231)
@@ -56,6 +61,34 @@ class Fonts:
 
 def lerp(a, b, t):
     return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
+
+
+def pheromone_color(t):
+    """0 = mało (turkus), 1 = dużo (pomarańczowy), po drodze żółty."""
+    if t < 0.5:
+        return lerp(PHEROMONE_LOW, PHEROMONE_MID, t * 2)
+    return lerp(PHEROMONE_MID, PHEROMONE_HIGH, (t - 0.5) * 2)
+
+
+class PheromoneScale:
+    """Jedna liniowa skala kolorów dla całej symulacji: 1 = największy feromon w całym przebiegu.
+
+    Łącze "bez feromonu" to takie, którego feromon nie przekracza dwukrotności wartości startowej z
+    AntColonyRouteFinder (1 / (waga * liczba łączy)), czyli żadna mrówka po nim nie przeszła albo ślad
+    dawno wyparował.
+    """
+
+    def __init__(self, graph, frames):
+        n_edges = max(graph.number_of_edges(), 1)
+        self.threshold = {frozenset((u, v)): 2 / (data.get("weight", 1.0) * n_edges)
+                          for u, v, data in graph.edges(data=True)}
+        self.high = max((tau for frame in frames for tau in frame.pheromones.values()), default=1.0)
+
+    def has_pheromone(self, edge, tau):
+        return tau > self.threshold[edge]
+
+    def position(self, tau):
+        return min(1.0, tau / self.high)
 
 
 def text(surface, font, value, pos, color=TEXT, anchor="topleft"):
@@ -273,6 +306,7 @@ class Renderer:
         self.table = pygame.Rect(2 * MARGIN + panel_width, BOTTOM_TOP, panel_width, BOTTOM_HEIGHT)
         self.controls = ControlBar(pygame.Rect(MARGIN, CONTROLS_TOP, WIDTH - 2 * MARGIN, CONTROLS_HEIGHT),
                                    self.fonts)
+        self.scale = PheromoneScale(sim.graph, sim.frames)
         local = project(sim.graph, pygame.Rect(0, 0, panel_width, PANEL_HEIGHT - HEADER - LEGEND))
         self.pos_left = {n: (x + self.left.x, y + self.left.y + HEADER) for n, (x, y) in local.items()}
         self.pos_right = {n: (x + self.right.x, y + self.right.y + HEADER) for n, (x, y) in local.items()}
@@ -319,12 +353,20 @@ class Renderer:
         if kind == "dot":
             pygame.draw.aacircle(surface, args[0], center, args[1])
         elif kind == "ring":
-            pygame.draw.aacircle(surface, WHITE, center, 4)
-            pygame.draw.aacircle(surface, CHECK, center, 4, 2)
+            pygame.draw.aacircle(surface, WHITE, center, NODE_RADIUS)
+            pygame.draw.aacircle(surface, CHECK, center, NODE_RADIUS, 2)
         elif kind == "line":
             pygame.draw.line(surface, args[0], (cx - 9, cy), (cx + 9, cy), args[1])
         elif kind == "cross":
             cross(surface, center, size=4)
+
+    def draw_gradient_legend(self, surface, x, y):
+        label = text(surface, self.fonts.small, "feromon: mało", (x, y), MUTED)
+        bar = pygame.Rect(label.right + 6, y + 5, 48, 6)
+        for i in range(bar.width):
+            color = pheromone_color(i / (bar.width - 1))
+            pygame.draw.line(surface, color, (bar.x + i, bar.y), (bar.x + i, bar.bottom - 1))
+        return text(surface, self.fonts.small, "dużo", (bar.right + 6, y), MUTED).right + 16
 
     def draw_legend(self, surface, rect, rows):
         top = rect.bottom - LEGEND
@@ -333,6 +375,9 @@ class Renderer:
         for row in rows:
             x = rect.x + 14
             for glyph, label in row:
+                if glyph[0] == "gradient":
+                    x = self.draw_gradient_legend(surface, x, y)
+                    continue
                 self.draw_glyph(surface, glyph, (x + 9, y + 8))
                 x = text(surface, self.fonts.small, label, (x + 24, y), MUTED).right + 16
             y += 21
@@ -360,27 +405,30 @@ class Renderer:
             if n in (sim.source, sim.target):
                 continue
             if n == step.current and not done:
-                pygame.draw.aacircle(surface, CHECK, pos[n], 6)
+                pygame.draw.aacircle(surface, CHECK, pos[n], NODE_RADIUS)
             elif n in step.visited:
-                pygame.draw.aacircle(surface, NODE, pos[n], 4)
+                pygame.draw.aacircle(surface, NODE, pos[n], NODE_RADIUS)
             elif n in step.frontier:
                 self.draw_glyph(surface, ("ring",), pos[n])
             else:
-                pygame.draw.aacircle(surface, UNVISITED, pos[n], 3)
+                pygame.draw.aacircle(surface, UNVISITED, pos[n], NODE_RADIUS)
         self.draw_endpoints(surface, pos)
 
-        n_steps = len(trace.steps)
-        if done and trace.path is not None:
-            detail = f"cel osiągnięty po {n_steps} {steps_word(n_steps)}, koszt {trace.cost:.2f} ms"
+        n_steps = len(trace.steps) - 1
+        if step.current is None:
+            detail = f"start: w kolejce tylko źródło {self.label(sim.source)} (odległość 0)"
+        elif done and trace.path is not None:
+            detail = f"cel osiągnięty po {n_steps} {'kroku' if n_steps == 1 else 'krokach'}, koszt {trace.cost:.2f} ms"
         elif done:
             detail = f"cel nieosiągalny, sprawdzono {n_steps} węzłów"
         else:
-            detail = (f"krok {tick.dijkstra_step + 1}/{n_steps}: z kolejki zdjęty {self.label(step.current)} "
+            detail = (f"krok {tick.dijkstra_step}/{n_steps}: z kolejki zdjęty {self.label(step.current)} "
                       f"(odległość {step.distance:.2f} ms), sprawdzone łącza: {len(step.checked)}")
         self.draw_header(surface, self.left, "Dijkstra", PHASE_NAMES[tick.phase], detail)
         self.draw_legend(surface, self.left, [
-            [(("dot", TEXT, 6), "źródło / cel"), (("dot", NODE, 4), "odwiedzony"), (("ring",), "w kolejce"),
-             (("dot", CHECK, 6), "bieżący"), (("dot", UNVISITED, 3), "nieodwiedzony")],
+            [(("dot", TEXT, 6), "źródło / cel"), (("dot", NODE, NODE_RADIUS), "odwiedzony"),
+             (("ring",), "w kolejce"), (("dot", CHECK, NODE_RADIUS), "bieżący"),
+             (("dot", UNVISITED, NODE_RADIUS), "nieodwiedzony")],
             [(("line", CHECK, 2), "sprawdzane łącza"), (("line", TREE, 3), "drzewo ścieżek"),
              (("line", ROUTE, 3), "trasa"), (("line", OLD_ROUTE, 6), "trasa sprzed awarii"),
              (("cross",), "awaria")],
@@ -394,23 +442,24 @@ class Renderer:
         self.draw_base(surface, pos)
         if tick.phase == "after":
             self.draw_edges(surface, pos, path_edges(sim.frames_before()[-1].best_path), OLD_ROUTE, 6)
-        top = max(frame.pheromones.values(), default=0) or 1
         for edge, tau in sorted(frame.pheromones.items(), key=lambda item: item[1]):
-            u, v = tuple(edge)
-            t = tau / top
-            if t > 0.02:
-                pygame.draw.line(surface, lerp(EDGE, PHEROMONE, t), pos[u], pos[v], 1 + round(5 * t))
+            if self.scale.has_pheromone(edge, tau):
+                u, v = tuple(edge)
+                color = pheromone_color(self.scale.position(tau))
+                pygame.draw.line(surface, color, pos[u], pos[v], PHEROMONE_WIDTH)
         self.draw_edges(surface, pos, path_edges(frame.best_path), ROUTE, 3)
         if tick.phase == "after":
             self.draw_failure(surface, pos)
         for n in sim.graph:
             if n not in (sim.source, sim.target):
-                pygame.draw.aacircle(surface, NODE, pos[n], 3)
+                pygame.draw.aacircle(surface, NODE, pos[n], NODE_RADIUS)
         self.draw_endpoints(surface, pos)
 
         total = sim.num_iterations if frame.phase == "before" else sim.reroute_iterations
         subtitle = f"{PHASE_NAMES[tick.phase]}, iteracja {frame.iteration}/{total}"
-        if frame.iteration == total:
+        if frame.iteration == 0:
+            subtitle += ", stan początkowy"
+        elif frame.iteration == total:
             subtitle += ", gotowe"
         p = sim.aco_params
         detail = (f"α = {number(p['alpha'])}   β = {number(p['beta'])}   ρ = {number(p['rho'])}   "
@@ -418,8 +467,8 @@ class Renderer:
                   f"po awarii {sim.reroute_ants} × {sim.reroute_iterations} (z feromonami)")
         self.draw_header(surface, self.right, "ACO", subtitle, detail)
         self.draw_legend(surface, self.right, [
-            [(("dot", TEXT, 6), "źródło / cel"), (("dot", NODE, 3), "węzeł"),
-             (("line", PHEROMONE, 5), "feromon (grubość i kolor = ilość)")],
+            [(("dot", TEXT, 6), "źródło / cel"), (("dot", NODE, NODE_RADIUS), "węzeł"),
+             (("gradient",), ""), (("line", EDGE, 2), "brak feromonu")],
             [(("line", ROUTE, 3), "najlepsza dotąd trasa"), (("line", OLD_ROUTE, 6), "trasa sprzed awarii"),
              (("cross",), "awaria")],
         ])
@@ -437,7 +486,7 @@ class Renderer:
         text(surface, self.fonts.title, "ACO: najlepszy koszt trasy [ms]", (rect.x + 14, rect.y + 12))
 
         plot = pygame.Rect(rect.x + 60, rect.y + 46, rect.width - 80, rect.height - 78)
-        n_total = len(sim.frames)
+        n_total = sim.num_iterations + (sim.reroute_iterations if sim.dijkstra_after is not None else 0)
         costs = [f.best_cost for f in sim.frames if f.best_cost is not None]
         for trace in (sim.dijkstra_before, sim.dijkstra_after):
             if trace is not None and trace.path is not None:
@@ -460,31 +509,32 @@ class Renderer:
         text(surface, self.fonts.small, "iteracja", (plot.centerx, plot.bottom + 4), MUTED, anchor="midtop")
 
         if self.dijkstra_done(tick, "before"):
-            dashed_line(surface, MUTED, to_xy(0, sim.dijkstra_before.cost),
+            dashed_line(surface, CHECK, to_xy(0, sim.dijkstra_before.cost),
                         to_xy(sim.num_iterations, sim.dijkstra_before.cost))
         if tick.phase == "after":
             x, _ = to_xy(sim.num_iterations, low)
             pygame.draw.line(surface, FAIL, (x, plot.y), (x, plot.bottom), 2)
             if self.dijkstra_done(tick, "after") and sim.dijkstra_after.path is not None:
-                dashed_line(surface, MUTED, to_xy(sim.num_iterations, sim.dijkstra_after.cost),
+                dashed_line(surface, CHECK, to_xy(sim.num_iterations, sim.dijkstra_after.cost),
                             to_xy(n_total, sim.dijkstra_after.cost))
 
         for phase in ("before", "after"):
-            points = [to_xy(i + 1, f.best_cost) for i, f in enumerate(sim.frames[:tick.aco_frame + 1])
+            offset = 0 if phase == "before" else sim.num_iterations
+            points = [to_xy(offset + f.iteration, f.best_cost) for f in sim.frames[:tick.aco_frame + 1]
                       if f.phase == phase and f.best_cost is not None]
             if len(points) > 1:
-                pygame.draw.lines(surface, PHEROMONE, False, points, 2)
+                pygame.draw.lines(surface, ACO_LINE, False, points, 2)
             if points and phase == tick.phase:
-                pygame.draw.aacircle(surface, PHEROMONE, points[-1], 4)
+                pygame.draw.aacircle(surface, ACO_LINE, points[-1], 4)
 
         x = rect.right - 14
         legend = text(surface, self.fonts.small, "awaria", (x, rect.y + 15), MUTED, anchor="topright")
         pygame.draw.line(surface, FAIL, (legend.x - 12, legend.y + 1), (legend.x - 12, legend.bottom - 1), 2)
         legend = text(surface, self.fonts.small, "Dijkstra (optimum)", (legend.x - 26, rect.y + 15), MUTED,
                       anchor="topright")
-        dashed_line(surface, MUTED, (legend.x - 26, legend.centery), (legend.x - 6, legend.centery))
+        dashed_line(surface, CHECK, (legend.x - 26, legend.centery), (legend.x - 6, legend.centery))
         legend = text(surface, self.fonts.small, "ACO", (legend.x - 40, rect.y + 15), MUTED, anchor="topright")
-        pygame.draw.line(surface, PHEROMONE, (legend.x - 26, legend.centery), (legend.x - 6, legend.centery), 2)
+        pygame.draw.line(surface, ACO_LINE, (legend.x - 26, legend.centery), (legend.x - 6, legend.centery), 2)
 
     # --- tabela ---------------------------------------------------------------------------------
 
@@ -504,9 +554,9 @@ class Renderer:
             optimal = trace.cost if trace.path is not None else None
 
             if self.dijkstra_done(tick, phase):
-                rows.append((f"Dijkstra, {name}", self.values(trace.path, optimal, optimal, step + 1, trace.time, 3)))
+                rows.append((f"Dijkstra, {name}", self.values(trace.path, optimal, optimal, step, trace.time, 3)))
             else:
-                rows.append((f"Dijkstra, {name}", ["liczy…", "–", "–", str(step + 1), "–"]))
+                rows.append((f"Dijkstra, {name}", ["liczy…", "–", "–", str(step), "–"]))
             rows.append((f"ACO, {name}",
                          self.values(frame.best_path, frame.best_cost, optimal, frame.iteration, frame.time_ms, 1)))
         return rows
