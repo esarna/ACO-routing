@@ -6,7 +6,7 @@ import math
 
 import pygame
 
-from src.metrics import cost_ratio, route_hops
+from src.metrics import relative_cost_gap, route_hops
 
 WIDTH, HEIGHT = 1280, 880
 MARGIN = 20
@@ -415,6 +415,7 @@ class Renderer:
         self.draw_endpoints(surface, pos)
 
         n_steps = len(trace.steps) - 1
+        subtitle = f"{PHASE_NAMES[tick.phase]}, krok {tick.dijkstra_step}/{n_steps}"
         if step.current is None:
             detail = f"start: w kolejce tylko źródło {self.label(sim.source)} (odległość 0)"
         elif done and trace.path is not None:
@@ -422,9 +423,9 @@ class Renderer:
         elif done:
             detail = f"cel nieosiągalny, sprawdzono {n_steps} węzłów"
         else:
-            detail = (f"krok {tick.dijkstra_step}/{n_steps}: z kolejki zdjęty {self.label(step.current)} "
+            detail = (f"z kolejki zdjęty {self.label(step.current)} "
                       f"(odległość {step.distance:.2f} ms), sprawdzone łącza: {len(step.checked)}")
-        self.draw_header(surface, self.left, "Dijkstra", PHASE_NAMES[tick.phase], detail)
+        self.draw_header(surface, self.left, "Dijkstra", subtitle, detail)
         self.draw_legend(surface, self.left, [
             [(("dot", TEXT, 6), "źródło / cel"), (("dot", NODE, NODE_RADIUS), "odwiedzony"),
              (("ring",), "w kolejce"), (("dot", CHECK, NODE_RADIUS), "bieżący"),
@@ -457,10 +458,6 @@ class Renderer:
 
         total = sim.num_iterations if frame.phase == "before" else sim.reroute_iterations
         subtitle = f"{PHASE_NAMES[tick.phase]}, iteracja {frame.iteration}/{total}"
-        if frame.iteration == 0:
-            subtitle += ", stan początkowy"
-        elif frame.iteration == total:
-            subtitle += ", gotowe"
         p = sim.aco_params
         detail = (f"α = {number(p['alpha'])}   β = {number(p['beta'])}   ρ = {number(p['rho'])}   "
                   f"Q = {number(p['q'])}   mrówki × iteracje: {sim.num_ants} × {sim.num_iterations}, "
@@ -553,29 +550,33 @@ class Renderer:
             frame = sim.frames[tick.aco_frame] if current else sim.frames_before()[-1]
             optimal = trace.cost if trace.path is not None else None
 
+            # Dijkstra nie ma wyniku częściowego: koszt, skoki i czas dopiero po dojściu do celu.
+            # ACO pokazuje najlepszą dotąd znalezioną trasę.
             if self.dijkstra_done(tick, phase):
-                rows.append((f"Dijkstra, {name}", self.values(trace.path, optimal, optimal, step, trace.time, 3)))
+                rows.append((f"Dijkstra, {name}", self.values(trace.path, optimal, None, step, f"{trace.time:.3f}")))
             else:
-                rows.append((f"Dijkstra, {name}", ["liczy…", "–", "–", str(step), "–"]))
-            rows.append((f"ACO, {name}",
-                         self.values(frame.best_path, frame.best_cost, optimal, frame.iteration, frame.time_ms, 1)))
+                rows.append((f"Dijkstra, {name}", self.values(None, None, None, step, None)))
+            rows.append((f"ACO, {name}", self.values(frame.best_path, frame.best_cost, optimal,
+                                                     frame.iteration, f"{frame.time_ms:.1f}")))
         return rows
 
     @staticmethod
-    def values(path, cost, optimal, steps, time_ms, time_digits):
-        ratio = cost_ratio(cost, optimal)
-        return ["brak" if cost is None else f"{cost:.2f}",
-                "–" if ratio is None else f"{ratio:.3f}",
-                "–" if path is None else str(route_hops(path)),
+    def values(path, cost, optimal, steps, time_text):
+        """Wartości kolumn; brak wyniku = kreska. optimal=None: bez porównania z optimum (Dijkstra)."""
+        found = path is not None and cost is not None
+        gap = relative_cost_gap(cost, optimal) if found else None
+        return [f"{cost:.2f}" if found else "–",
+                "–" if gap is None else f"{gap:+.1f}%",
+                str(route_hops(path)) if found else "–",
                 str(steps),
-                f"{time_ms:.{time_digits}f}"]
+                time_text or "–"]
 
     def draw_table(self, surface, tick):
         rect = self.table
         pygame.draw.rect(surface, BORDER, rect, 1, border_radius=6)
         text(surface, self.fonts.title, "Statystyki", (rect.x + 14, rect.y + 12))
 
-        columns = [("", 14, "topleft"), ("koszt [ms]", 250, "topright"), ("koszt / opt.", 345, "topright"),
+        columns = [("", 14, "topleft"), ("koszt [ms]", 250, "topright"), ("vs optimum", 345, "topright"),
                    ("skoki", 405, "topright"), ("kroki / it.", 485, "topright"), ("czas [ms]", rect.width - 14, "topright")]
         y = rect.y + 44
         for name, x, anchor in columns:
@@ -589,9 +590,10 @@ class Renderer:
                 text(surface, self.fonts.text, value, (rect.x + x, y), anchor=anchor)
             y += 24
 
-        note = self.note(tick)
-        if note:
-            text(surface, self.fonts.small, note, (rect.x + 14, rect.bottom - 26), MUTED)
+        # Zdanie pod tabelą (komentarz do bieżącego stanu), na razie wyłączone:
+        # note = self.note(tick)
+        # if note:
+        #     text(surface, self.fonts.small, note, (rect.x + 14, rect.bottom - 26), MUTED)
 
     def note(self, tick):
         sim = self.sim

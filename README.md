@@ -92,7 +92,7 @@ Krok 0 to stan początkowy: w kolejce Dijkstry jest tylko źródło, a w ACO fer
 startową. Oba algorytmy robią po jednym kroku na raz. Ten, który skończy wcześniej, czeka na swoim
 wyniku, a potem następuje awaria i oba liczą trasę od nowa. Pod panelami są wykres najlepszego
 kosztu ACO (pomarańczowy), optimum Dijkstry (fioletowa linia przerywana) i tabela z kosztem,
-stosunkiem do optimum, liczbą skoków, liczbą kroków i czasem.
+różnicą ACO względem optimum Dijkstry (+n%), liczbą skoków, liczbą kroków i czasem. Wyniku, którego jeszcze nie ma, pokazuje kreska: Dijkstra ma wynik dopiero po dojściu do celu, a ACO pokazuje najlepszą dotąd znalezioną trasę.
 
 | Parametr | Domyślnie | Znaczenie |
 |---|---|---|
