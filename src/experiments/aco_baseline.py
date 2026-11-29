@@ -88,7 +88,9 @@ if __name__ == "__main__":
         print(f"== {topology} ==")
         print(f"  przed awarią: found_rate={baseline['found'].mean():.3f}  "
               f"median cost_ratio={baseline['cost_ratio'].median():.3f}  "
-              f"median time_ms={baseline['time_ms'].median():.2f}")
+              f"median time_ms={baseline['time_ms'].median():.2f}  "
+              f"median iteracja={baseline['stable_iteration'].median():.0f} z {NUM_ITERATIONS}")
         print(f"  po awarii:    scenariusze={len(failures)} (odcięte: {failures['disconnected'].sum()})  "
               f"median cost_ratio_vs_optimal={connected['cost_ratio_vs_optimal'].median():.3f}  "
-              f"median time_ms={connected['time_ms'].median():.2f}")
+              f"median time_ms={connected['time_ms'].median():.2f}  "
+              f"median iteracja={connected['stable_iteration'].median():.0f} z {REROUTE_ITERATIONS}")

@@ -14,7 +14,7 @@ def history(*steps):
 def test_time_stops_at_last_route_change():
     steps = [(None, None), (20.0, ["a", "x", "b"]), (10.4, ["a", "y", "b"]), (10.0, ["a", "b"]), (10.0, ["a", "b"])]
     times = time_metrics(RouteResult(["a", "b"], 10.0, 51.0, history(*steps)), optimal_cost=10.0)
-    assert times == {"time_ms": 40.0, "stable_iteration": 4, "first_route_time_ms": 20.0,
+    assert times == {"time_ms": 40.0, "stable_iteration": 4, "max_iterations": 5, "first_route_time_ms": 20.0,
                      "adaptation_time_ms": 30.0, "total_time_ms": 51.0}
 
 
@@ -23,6 +23,8 @@ def test_longer_budget_without_changes_keeps_the_same_time():
     short, long = (time_metrics(RouteResult(["a", "b"], 10.0, 10.0 * n, history(*[route] * n)), 10.0)
                    for n in (5, 500))
     assert short["time_ms"] == long["time_ms"] == 10.0
+    assert short["stable_iteration"] == long["stable_iteration"] == 1
+    assert (short["max_iterations"], long["max_iterations"]) == (5, 500)
     assert long["total_time_ms"] == 5000.0
 
 
@@ -33,7 +35,8 @@ def test_stable_but_bad_route_never_adapts():
 
 def test_no_route_has_no_time_except_budget():
     times = time_metrics(RouteResult(None, math.inf, 12.0, history((None, None))), optimal_cost=10.0)
-    assert times == {"time_ms": None, "stable_iteration": None, "first_route_time_ms": None,
+    assert times == {"time_ms": None, "stable_iteration": None, "max_iterations": 1,
+                     "first_route_time_ms": None,
                      "adaptation_time_ms": None, "total_time_ms": 12.0}
 
 

@@ -160,6 +160,8 @@ def summarize_configurations(raw):
             "median_cost_ratio": group["cost_ratio"].median(),
             "adaptation_success_rate": group["adaptation_success"].mean(),
             "median_adaptation_iteration": adapted["adaptation_iteration"].median(),
+            "median_stable_iteration": group["stable_iteration"].median(),
+            "max_iterations": group["max_iterations"].max(),
             "median_time_ms": group["time_ms"].median(),
             "failure_hit_rate": group["failure_hit_aco_route"].mean(),
             "found_rate_when_hit": hit["found"].mean(),

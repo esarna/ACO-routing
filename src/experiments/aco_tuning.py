@@ -7,7 +7,8 @@
    alpha=0 to próba kontrolna: mrówki nie widzą feromonu, liczy się tylko heurystyka 1/waga. Jeśli ACO
    nie jest od niej lepsze, to feromon nie pomaga.
 2. Walidacja (inne pary niż w siatce, więcej seedów): konfiguracja bazowa, najlepsza z aco_parameters.py,
-   najlepsza z feromonem i najlepsza bez feromonu. Po awarii każda w wariancie warm i cold.
+   najlepsza z feromonem, najlepsza bez feromonu i bez feromonu z tym samym beta co najlepsza z feromonem
+   (różnica między tymi dwiema to wpływ samego feromonu). Po awarii każda w wariancie warm i cold.
 3. Czas do ustabilizowania trasy, przed awarią i po niej: osobny pomiar w jednym procesie. W siatce i walidacji czasu nie zapisujemy, bo równoległe
    procesy zakłócają pomiar.
 
@@ -85,6 +86,9 @@ def result_fields(result, optimal_cost):
         "optimal": ratio is not None and ratio <= OPTIMAL_RATIO,
         "within_5": ratio is not None and ratio <= WITHIN,
         "adaptation_iteration": adaptation_iteration(result.history, optimal_cost, WITHIN),
+        # numery iteracji, w odróżnieniu od czasów, nie zależą od obciążenia komputera
+        **{name: value for name, value in time_metrics(result).items()
+           if name in ("stable_iteration", "max_iterations")},
     }
     for checkpoint in CHECKPOINTS:
         if checkpoint <= len(result.history):
@@ -174,6 +178,7 @@ def select_configurations(ranking):
         "alpha=0.5 (OFAT)": dict(OFAT_BEST),
         "nastrojone ACO": {name: float(best_aco[name]) for name in PARAMS},
         "bez feromonu": {name: float(best_control[name]) for name in PARAMS},
+        "bez feromonu, to samo beta": {**BASELINE, "alpha": 0.0, "beta": float(best_aco["beta"])},
     }
 
 
@@ -242,8 +247,7 @@ def main():
     roles.merge(validation_raw, on="config").to_csv(out / "aco_tuning_validation.csv", index=False)
 
     print("Pomiar czasu (jeden proces)...", flush=True)
-    timing_pairs = {topology: pairs[:10] for topology, pairs in validation.items()}
-    measure_time(selected, timing_pairs, SEEDS[:3]).to_csv(out / "aco_tuning_time.csv", index=False)
+    measure_time(selected, validation, SEEDS[:3]).to_csv(out / "aco_tuning_time.csv", index=False)
     print(f"Zapisano: {out}/aco_tuning_{{grid,ranking,validation,time}}.csv")
 
 

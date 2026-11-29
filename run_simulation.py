@@ -41,8 +41,8 @@ def main():
         print(f"  koszt:          {format_value(row['cost'], ' ms')}")
         print(f"  czas:           {format_value(row['time_ms'], ' ms')}")
         if row["algorithm"] == "aco":
-            print(f"  ustabilizowana: iteracja {row['stable_iteration'] if row['stable_iteration'] is not None else 'brak'}"
-                  f" (cały budżet: {format_value(row['total_time_ms'], ' ms')})")
+            print(f"  iteracja:       {row['stable_iteration'] if row['stable_iteration'] is not None else 'brak'}")
+            print(f"  maks. iteracji: {row['max_iterations']} ({format_value(row['total_time_ms'], ' ms')})")
             print(f"  pierwsza trasa: {format_value(row['first_route_time_ms'], ' ms')}")
             print(f"  do 5% od opt.:  {format_value(row['adaptation_time_ms'], ' ms')}")
         print(f"  cost_ratio:     {format_value(row['cost_ratio'])}")

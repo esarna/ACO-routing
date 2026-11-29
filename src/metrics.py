@@ -47,7 +47,8 @@ def time_metrics(result, optimal_cost=None, setup_ms=0.0):
 
     - time_ms: do ustabilizowania trasy, czyli do końca iteracji, po której już się nie zmieniła;
       nie obejmuje reszty budżetu, w której ACO niczego już nie poprawiło
-    - stable_iteration: numer tej iteracji (od 1)
+    - stable_iteration: numer tej iteracji (od 1), czyli w której iteracji ACO znalazło końcową trasę
+    - max_iterations: ile iteracji ACO wykonało łącznie (budżet)
     - first_route_time_ms: do pierwszej działającej trasy
     - adaptation_time_ms: do pierwszej trasy najwyżej 5% droższej od optimum
     - total_time_ms: cały budżet iteracji
@@ -58,8 +59,8 @@ def time_metrics(result, optimal_cost=None, setup_ms=0.0):
     total = result.time + setup_ms
     if result.history is None:
         time_ms = total if result.path is not None else None
-        return {"time_ms": time_ms, "stable_iteration": None, "first_route_time_ms": time_ms,
-                "adaptation_time_ms": time_ms, "total_time_ms": total}
+        return {"time_ms": time_ms, "stable_iteration": None, "max_iterations": None,
+                "first_route_time_ms": time_ms, "adaptation_time_ms": time_ms, "total_time_ms": total}
 
     stable = stable_entry(result.history)
     first = next((entry for entry in result.history if entry["best_path"] is not None), None)
@@ -69,4 +70,5 @@ def time_metrics(result, optimal_cost=None, setup_ms=0.0):
         return None if entry is None else entry["time_ms"] + setup_ms
 
     return {"time_ms": at(stable), "stable_iteration": None if stable is None else stable["iteration"] + 1,
-            "first_route_time_ms": at(first), "adaptation_time_ms": at(adapted), "total_time_ms": total}
+            "max_iterations": len(result.history), "first_route_time_ms": at(first),
+            "adaptation_time_ms": at(adapted), "total_time_ms": total}

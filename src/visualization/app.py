@@ -504,7 +504,9 @@ class Renderer:
         for iteration in sorted({0, sim.num_iterations, n_total}):
             x, _ = to_xy(iteration, low)
             text(surface, self.fonts.small, str(iteration), (x, plot.bottom + 4), MUTED, anchor="midtop")
-        text(surface, self.fonts.small, "iteracja", (plot.centerx, plot.bottom + 4), MUTED, anchor="midtop")
+        # podpis na środku dłuższej fazy, żeby nie nachodził na liczbę iteracji przed awarią
+        longer = (0, sim.num_iterations) if 2 * sim.num_iterations >= n_total else (sim.num_iterations, n_total)
+        text(surface, self.fonts.small, "iteracja", (to_xy(sum(longer) / 2, low)[0], plot.bottom + 4), MUTED, anchor="midtop")
 
         if self.dijkstra_done(tick, "before"):
             dashed_line(surface, CHECK, to_xy(0, sim.dijkstra_before.cost),
@@ -552,24 +554,27 @@ class Renderer:
             optimal = trace.cost if trace.path is not None else None
 
             # Dijkstra nie ma wyniku częściowego: koszt, skoki i czas dopiero po dojściu do celu.
-            # ACO pokazuje najlepszą dotąd znalezioną trasę.
+            # ACO pokazuje najlepszą dotąd znalezioną trasę i iterację, w której ją znalazło.
             if self.dijkstra_done(tick, phase):
-                rows.append((f"Dijkstra, {name}", self.values(trace.path, optimal, None, step, f"{trace.time:.3f}")))
+                rows.append((f"Dijkstra, {name}", self.values(trace.path, optimal, None, step,
+                                                              None, f"{trace.time:.3f}")))
             else:
-                rows.append((f"Dijkstra, {name}", self.values(None, None, None, step, None)))
+                rows.append((f"Dijkstra, {name}", self.values(None, None, None, step, None, None)))
+            limit = sim.num_iterations if phase == "before" else sim.reroute_iterations
             rows.append((f"ACO, {name}", self.values(frame.best_path, frame.best_cost, optimal,
-                                                     frame.iteration, f"{frame.time_ms:.1f}" if frame.best_path is not None else None)))
+                                                     frame.stable_iteration, limit, f"{frame.time_ms:.1f}" if frame.best_path is not None else None)))
         return rows
 
     @staticmethod
-    def values(path, cost, optimal, steps, time_text):
+    def values(path, cost, optimal, steps, limit, time_text):
         """Wartości kolumn; brak wyniku = kreska. optimal=None: bez porównania z optimum (Dijkstra)."""
         found = path is not None and cost is not None
         gap = relative_cost_gap(cost, optimal) if found else None
         return [f"{cost:.2f}" if found else "–",
                 "–" if gap is None else f"{gap:+.1f}%",
                 str(route_hops(path)) if found else "–",
-                str(steps),
+                "–" if steps is None else str(steps),
+                "–" if limit is None else str(limit),
                 time_text or "–"]
 
     def draw_table(self, surface, tick):
@@ -577,8 +582,9 @@ class Renderer:
         pygame.draw.rect(surface, BORDER, rect, 1, border_radius=6)
         text(surface, self.fonts.title, "Statystyki", (rect.x + 14, rect.y + 12))
 
-        columns = [("", 14, "topleft"), ("koszt [ms]", 250, "topright"), ("vs optimum", 345, "topright"),
-                   ("skoki", 405, "topright"), ("kroki / it.", 485, "topright"), ("czas [ms]", rect.width - 14, "topright")]
+        columns = [("", 14, "topleft"), ("koszt [ms]", 236, "topright"), ("vs optimum", 322, "topright"),
+                   ("skoki", 370, "topright"), ("kroki / it.", 442, "topright"), ("maks. it.", 510, "topright"),
+                   ("czas [ms]", rect.width - 14, "topright")]
         y = rect.y + 44
         for name, x, anchor in columns:
             text(surface, self.fonts.small, name, (rect.x + x, y), MUTED, anchor=anchor)
@@ -587,7 +593,7 @@ class Renderer:
 
         for name, values in self.table_rows(tick):
             text(surface, self.fonts.text, name, (rect.x + 14, y))
-            for value, (_, x, anchor) in zip(values or ["–"] * 5, columns[1:]):
+            for value, (_, x, anchor) in zip(values or ["–"] * 6, columns[1:]):
                 text(surface, self.fonts.text, value, (rect.x + x, y), anchor=anchor)
             y += 24
 
@@ -601,7 +607,7 @@ class Renderer:
         if sim.failed_element is None:
             return "Na trasach nie ma elementu do uszkodzenia, scenariusz bez awarii."
         if tick.phase != "after":
-            return "Kroki: Dijkstra = węzły zdjęte z kolejki, ACO = iteracje (wszystkie mrówki)."
+            return "Kroki: Dijkstra = węzły zdjęte z kolejki, ACO = iteracja, w której znaleziono trasę."
         if sim.dijkstra_after.path is None:
             return "Awaria odcięła cel od źródła, żaden algorytm nie ma trasy."
         frame = sim.frames[tick.aco_frame]

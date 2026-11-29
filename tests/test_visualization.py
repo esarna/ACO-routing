@@ -23,6 +23,9 @@ def test_frames_match_run_scenario(topology, source, target, failure_kind):
     assert sim.frames_before()[-1].best_path == rows[("aco", "before")]["path"]
     assert sim.frames_after()[-1].best_path == rows[("aco", "after")]["path"]
     assert sim.frames_after()[-1].route_survived == rows[("aco", "after")]["route_survived"]
+    for phase, frames, limit in (("before", sim.frames_before(), 50), ("after", sim.frames_after(), 10)):
+        assert frames[-1].stable_iteration == rows[("aco", phase)]["stable_iteration"]
+        assert rows[("aco", phase)]["max_iterations"] == limit
     assert sim.dijkstra_after.cost == rows[("dijkstra", "after")]["cost"]
 
 

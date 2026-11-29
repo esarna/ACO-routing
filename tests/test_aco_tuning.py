@@ -80,6 +80,8 @@ def test_selection_keeps_aco_and_control_separate():
     selected = select_configurations(rank_configurations(summarize(raw)))
     assert selected["nastrojone ACO"] == {name: configs[1][name] for name in PARAMS}
     assert selected["bez feromonu"]["alpha"] == 0
+    same_beta = selected["bez feromonu, to samo beta"]
+    assert same_beta["alpha"] == 0 and same_beta["beta"] == selected["nastrojone ACO"]["beta"]
 
 
 def test_bootstrap_resamples_pairs_and_ignores_direction():

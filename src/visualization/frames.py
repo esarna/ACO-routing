@@ -48,6 +48,7 @@ class Frame:
     best_path: list | None     # najlepsza dotąd trasa ACO w tej fazie
     best_cost: float | None
     time_ms: float             # czas ACO w tej fazie do ostatniej jak dotąd zmiany najlepszej trasy
+    stable_iteration: int | None = None   # iteracja, w której ta trasa została znaleziona
     route_survived: bool = False
 
 
@@ -140,14 +141,16 @@ def pheromone_snapshot(aco):
 def run_phase(aco, phase, source, target, num_ants, num_iterations, first_step, initial_pheromones):
     frames = [Frame(phase, 0, initial_pheromones, None, None, 0.0)]
     best_path, best_cost, total_time, stable_time = None, math.inf, 0.0, 0.0
+    stable_iteration = None
     for i in range(num_iterations):
         step = first_step if i == 0 else aco.find_route
         result = step(source, target, num_ants=num_ants, num_iterations=1)
         total_time += result.time
         if result.path is not None and result.cost < best_cost:
             best_path, best_cost, stable_time = result.path, result.cost, total_time
+            stable_iteration = i + 1
         frames.append(Frame(phase, i + 1, pheromone_snapshot(aco), best_path,
-                            None if best_path is None else best_cost, stable_time))
+                            None if best_path is None else best_cost, stable_time, stable_iteration))
     return frames
 
 
@@ -193,7 +196,7 @@ def simulate(graph, source, target, failure_kind, seed, aco_params=None,
             for frame in after[1:]:
                 if frame.best_cost is None or surviving_cost < frame.best_cost:
                     frame.best_path, frame.best_cost = old_path, surviving_cost
-                    frame.time_ms, frame.route_survived = 0.0, True
+                    frame.time_ms, frame.stable_iteration, frame.route_survived = 0.0, 0, True
         phases.append(("after", dijkstra_after, after))
         frames += after
 

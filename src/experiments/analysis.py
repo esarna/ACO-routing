@@ -26,11 +26,14 @@ from src.metrics import OPTIMAL_RATIO
 
 WITHIN = 1.05
 BLUE, ORANGE, AQUA, VIOLET, GRAY = "#257de0", "#f47230", "#00b894", "#6a4ce2", "#8a8a8a"
+PINK = "#d6409f"
 INK, MUTED, GRID = "#191919", "#666666", "#e4e4e7"
 SEQUENTIAL = LinearSegmentedColormap.from_list("blues", ["#eef5fd", "#257de0", "#0b3d78"])
 TOPOLOGY_COLORS = dict(zip(TOPOLOGIES, (BLUE, ORANGE, AQUA)))
-ROLE_COLORS = {"bazowa": GRAY, "alpha=0.5 (OFAT)": BLUE, "nastrojone ACO": ORANGE, "bez feromonu": AQUA}
+ROLE_COLORS = {"bazowa": GRAY, "alpha=0.5 (OFAT)": BLUE, "nastrojone ACO": ORANGE, "bez feromonu": AQUA,
+               "bez feromonu, to samo beta": PINK}
 ROLES = list(ROLE_COLORS)
+ROLE_MARKERS = dict(zip(ROLES, "osD^v"))       # kształt, żeby konfiguracji nie rozróżniał sam kolor
 PHASES = {"before": "przed awarią", "after_warm": "po awarii, warm", "after_cold": "po awarii, cold"}
 FAILURES = {"edge": "łącze", "node": "węzeł"}
 CLUSTER = ["source", "target"]
@@ -68,6 +71,12 @@ def paired_difference(left, right, keys, column="within_5"):
 
 def pct(value):
     return "–" if pd.isna(value) else f"{100 * value:.1f}%"
+
+
+def iteration(frame):
+    """Mediana iteracji, w której znaleziono końcową trasę (tylko przebiegi z trasą)."""
+    median = frame["stable_iteration"].median()
+    return "–" if pd.isna(median) else f"{median:g}"
 
 
 def points(values):
@@ -148,6 +157,8 @@ def baseline_section(report):
             "within_5 po awarii": pct(a["within_5"].mean()),
             "awaria na wspólnym łączu": pct((a["failure_source"] == "common").mean()),
             "czas ACO / Dijkstra": f"{b['time_ms'].median() / d['time_ms'].median():.0f}×",
+            "iteracja końcowej trasy, przed / po": f"{iteration(b)} / {iteration(a)}",
+            "maks. iteracji, przed / po": f"{b['max_iterations'].max():g} / {a['max_iterations'].max():g}",
             "czas po awarii": f"{a['time_ms'].median() / a['dijkstra_time_ms'].median():.0f}×",
         })
     report.add("## 1. ACO bazowe a Dijkstra\n", md_table(rows),
@@ -251,12 +262,15 @@ def parameters_section(report):
         stats = []
         rows.append({"topologia": topology, "konfiguracja": "baseline", "trasa": pct(base["found"].mean()),
                      "within_5": pct(base["within_5"].mean()), "różnica within_5": "–",
+                     "iteracja końcowej trasy": iteration(base), "maks. iteracji": f"{base['max_iterations'].max():g}",
                      "czas do stabilizacji [ms]": f"{base['time_ms'].median():.0f}"})
         for config in configs:
             group = part[part["config"] == config]
             stats.append(paired_difference(group, base, keys))
             rows.append({"topologia": topology, "konfiguracja": config, "trasa": pct(group["found"].mean()),
                          "within_5": pct(group["within_5"].mean()), "różnica within_5": points(stats[-1]),
+                         "iteracja końcowej trasy": iteration(group),
+                         "maks. iteracji": f"{group['max_iterations'].max():g}",
                          "czas do stabilizacji [ms]": f"{group['time_ms'].median():.0f}"})
         mean, low, high = 100 * np.array(stats).T
         ax.axvline(0, color=MUTED, linewidth=1)
@@ -330,6 +344,9 @@ def validation_section(report):
     raw = report.read("aco_tuning_validation.csv")
     if raw is None:
         return
+    if set(raw["role"]) != set(ROLES):
+        report.missing.append("aco_tuning_validation.csv w nowym formacie (uruchom krok tuning)")
+        return
     keys = [*CLUSTER, "seed", "failure_kind"]
     configs = raw.drop_duplicates("role").set_index("role")["config"]
     report.add("## 5. Walidacja na nowych parach\n",
@@ -361,6 +378,8 @@ def validation_section(report):
                 "topologia": topology, "faza": PHASES[phase],
                 "nastrojone − bazowa": points(paired_difference(tuned, groups["bazowa", phase], keys)),
                 "nastrojone − bez feromonu": points(paired_difference(tuned, groups["bez feromonu", phase], keys)),
+                "wpływ samego feromonu (to samo beta)": points(
+                    paired_difference(tuned, groups["bez feromonu, to samo beta", phase], keys)),
             })
         ax.set(title=topology, xlabel="within_5", xlim=(0, 1.02))
         ax.set_yticks(list(y.values()), list(y))
@@ -391,7 +410,7 @@ def validation_section(report):
     for ax in axes[:, 0]:
         ax.set_ylabel("within_5")
         percent_axis(ax.yaxis)
-    fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="outside lower center", ncols=4)
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="outside lower center", ncols=5)
     finish(fig, "Zbieżność: jakość najlepszej dotąd trasy w kolejnych iteracjach")
     report.save(fig, "07_zbieznosc.png", "Zbieżność")
 
@@ -402,7 +421,7 @@ def time_section(report):
     raw = report.read("aco_tuning_time.csv")
     if raw is None:
         return
-    if "total_time_ms" not in raw:
+    if "max_iterations" not in raw or set(raw["role"]) != set(ROLES):
         report.missing.append("aco_tuning_time.csv w nowym formacie (uruchom krok tuning)")
         return
 
@@ -429,6 +448,8 @@ def time_section(report):
                     "znaleziona trasa": pct(group["time_ms"].notna().mean()),
                     "pierwsza trasa [ms]": ms(group["first_route_time_ms"].median()),
                     "stabilizacja [ms]": ms(stable),
+                    "iteracja końcowej trasy": iteration(group),
+                    "maks. iteracji": f"{group['max_iterations'].max():g}",
                     "stabilizacja / Dijkstra": "–" if pd.isna(stable) else f"{stable / reference:.0f}×",
                     "do 5% od optimum": pct(group["adaptation_time_ms"].notna().mean()),
                     "czas do 5% [ms]": ms(group["adaptation_time_ms"].median()),
@@ -453,7 +474,8 @@ def time_section(report):
     report.add("## 6. Czas do trasy\n",
                "- **Stabilizacja**: koniec iteracji, po której najlepsza trasa już się nie zmieniła. Wiadomo to "
                "dopiero po całym budżecie. Krótki czas może też oznaczać, że ACO szybko utknęło na złej trasie, "
-               "dlatego trzeba go czytać razem z kolumną „do 5% od optimum”.\n"
+               "dlatego trzeba go czytać razem z kolumną „do 5% od optimum”. „Iteracja końcowej trasy” to numer tej "
+               "iteracji, a „maks. iteracji” to budżet.\n"
                "- **Czas do 5%**: pierwsza trasa najwyżej 5% droższa od optimum. Kolumna obok mówi, jaka część "
                "przebiegów w ogóle ją znalazła.\n"
                "- Każda mediana czasu obejmuje tylko przebiegi, w których dane zdarzenie nastąpiło, więc jej "
@@ -462,12 +484,73 @@ def time_section(report):
     report.save(fig, "08_czas.png", "Czas do trasy")
 
 
+# --- 7. opłacalność --------------------------------------------------------------------------------
+
+def value_section(report):
+    """Jakość i czas razem: ile razy dłużej niż Dijkstra liczy ACO i jak często dostajemy za to dobrą trasę."""
+    path = report.results / "aco_tuning_time.csv"
+    raw = pd.read_csv(path, dtype={"source": str, "target": str}) if path.exists() else pd.DataFrame()
+    if "max_iterations" not in raw or set(raw["role"]) != set(ROLES):
+        return      # brak pliku lub stary format zgłasza już time_section()
+    raw["good"] = raw["adaptation_time_ms"].notna()
+    # nieudany przebieg kosztuje cały budżet iteracji
+    raw["spent_ms"] = raw["adaptation_time_ms"].fillna(raw["total_time_ms"])
+    raw["faster"] = raw["good"] & (raw["adaptation_time_ms"] < raw["dijkstra_time_ms"])
+
+    rows = []
+    phases = ("before", "after_warm")
+    fig, axes = plt.subplots(len(phases), len(TOPOLOGIES), figsize=(12.9, 7.4), layout="constrained",
+                             sharex=True, sharey=True)
+    for line, phase in zip(axes, phases):
+        for ax, topology in zip(line, TOPOLOGIES):
+            part = raw[(raw["topology"] == topology) & (raw["phase"] == phase)]
+            ax.scatter(1, 1, s=170, marker="*", color=VIOLET, zorder=5, label="Dijkstra")
+            for role, color in ROLE_COLORS.items():
+                group = part[part["role"] == role]
+                mean, low, high = bootstrap_mean(group, "good")
+                slowdown = group["time_ms"].median() / group["dijkstra_time_ms"].median()
+                ax.errorbar(slowdown, mean, yerr=[[mean - low], [high - mean]], fmt=ROLE_MARKERS[role],
+                            color=color, markersize=8, elinewidth=1.2, markeredgecolor="white", label=role)
+                successes = group["good"].sum()
+                expected = (group["spent_ms"].sum() / successes / group["dijkstra_time_ms"].mean()
+                            if successes else None)
+                rows.append({
+                    "topologia": topology, "faza": PHASES[phase], "konfiguracja": role,
+                    "przebiegi": len(group),
+                    "trasa do 5% od optimum": f"{pct(mean)} [{pct(low)}; {pct(high)}]",
+                    "stabilizacja / Dijkstra": "–" if pd.isna(slowdown) else f"{slowdown:.0f}×",
+                    "koszt jednej dobrej trasy / Dijkstra": "brak dobrych tras" if expected is None
+                    else f"{expected:.0f}×",
+                    "dobra trasa szybciej niż Dijkstra": pct(group["faster"].mean()),
+                })
+            ax.set(title=f"{topology}, {PHASES[phase]}", xscale="log", ylim=(-0.03, 1.06))
+    for ax in axes[-1]:
+        ax.set_xlabel("ile razy dłużej niż Dijkstra (czas stabilizacji, skala log)")
+    for ax in axes[:, 0]:
+        ax.set_ylabel("trasa do 5% od optimum")
+        percent_axis(ax.yaxis)
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="outside lower center", ncols=6)
+    finish(fig, "Opłacalność: im bliżej lewego górnego rogu, tym lepiej")
+    report.add("## 7. Opłacalność ACO względem Dijkstry\n",
+               "Dijkstra to punkt odniesienia: czas 1× i zawsze optimum, także po awarii.\n\n"
+               "- **Stabilizacja / Dijkstra**: iloraz median czasu. Mediana ACO obejmuje tylko przebiegi z trasą.\n"
+               "- **Koszt jednej dobrej trasy**: łączny czas wszystkich przebiegów podzielony przez liczbę tych, "
+               "które znalazły trasę do 5% od optimum, i odniesiony do średniego czasu Dijkstry. Udany przebieg "
+               "liczy się do znalezienia takiej trasy, a nieudany jako cały budżet. To ocena korzystna dla ACO, "
+               "bo w praktyce bez optimum nie wiadomo, kiedy można przerwać.\n"
+               "- **Dobra trasa szybciej niż Dijkstra**: odsetek wszystkich przebiegów, w których ACO znalazło "
+               "trasę do 5% od optimum, zanim Dijkstra skończyłaby liczyć.\n",
+               md_table(rows))
+    report.save(fig, "09_oplacalnosc.png", "Opłacalność ACO względem Dijkstry")
+
+
 def analyze(results):
     out = results / "analysis"
     out.mkdir(parents=True, exist_ok=True)
     report = Report(results, out)
     for section in (baseline_section, memory_section, parameters_section, grid_section,
-                    validation_section, time_section):
+                    validation_section, time_section, value_section):
         section(report)
     (out / "raport.md").write_text("\n".join(report.lines), encoding="utf-8")
     print(f"  {out / 'raport.md'}")

@@ -123,6 +123,8 @@ def summarize_variants(raw):
             "optimal_rate": (group["cost_ratio"] <= OPTIMAL_RATIO).mean(),
             "adaptation_success_rate": group["adaptation_success"].mean(),
             "median_adaptation_iteration": successes["adaptation_iteration"].median(),
+            "median_stable_iteration": group["stable_iteration"].median(),
+            "max_iterations": group["max_iterations"].max(),
             "mean_time_ms": group["time_ms"].mean(),
             "median_time_ms": group["time_ms"].median(),
         })

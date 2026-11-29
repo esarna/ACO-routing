@@ -94,7 +94,9 @@ Krok 0 to stan początkowy: w kolejce Dijkstry jest tylko źródło, a w ACO fer
 startową. Oba algorytmy robią po jednym kroku na raz. Ten, który skończy wcześniej, czeka na swoim
 wyniku, a potem następuje awaria i oba liczą trasę od nowa. Pod panelami są wykres najlepszego
 kosztu ACO (pomarańczowy), optimum Dijkstry (fioletowa linia przerywana) i tabela z kosztem,
-różnicą ACO względem optimum Dijkstry (+n%), liczbą skoków, liczbą kroków i czasem. Czas ACO to czas do ostatniej jak dotąd zmiany najlepszej trasy,
+różnicą ACO względem optimum Dijkstry (+n%), liczbą skoków, krokami, limitem iteracji i czasem. „Kroki / it.” to dla Dijkstry liczba kroków, a dla ACO
+iteracja, w której znaleziono pokazaną trasę. Maksymalna liczba iteracji jest osobno w kolumnie
+„maks. it.”, a bieżąca iteracja w nagłówku panelu. Czas ACO to czas do ostatniej jak dotąd zmiany najlepszej trasy,
 więc przestaje rosnąć, gdy trasa się ustabilizuje. Wyniku, którego jeszcze nie ma, pokazuje kreska: Dijkstra ma wynik dopiero po dojściu do celu, a ACO pokazuje najlepszą dotąd znalezioną trasę.
 
 | Parametr | Domyślnie | Znaczenie |
@@ -333,7 +335,8 @@ Dlatego `time_metrics()` w `src/metrics.py` liczy kilka czasów (w ms, od startu
 | Kolumna | Znaczenie |
 |---|---|
 | `time_ms` | do ustabilizowania trasy: koniec iteracji, po której najlepsza trasa już się nie zmieniła |
-| `stable_iteration` | numer tej iteracji (od 1) |
+| `stable_iteration` | numer tej iteracji (od 1): w niej ACO znalazło końcową trasę; 0, jeśli stara trasa przetrwała awarię i została (tylko symulator i wizualizacja) |
+| `max_iterations` | ile iteracji ACO wykonało łącznie (budżet), dla Dijkstry puste |
 | `first_route_time_ms` | do pierwszej działającej trasy, czyli do przywrócenia łączności |
 | `adaptation_time_ms` | do pierwszej trasy najwyżej 5% droższej od optimum |
 | `total_time_ms` | cały budżet iteracji |
@@ -385,10 +388,12 @@ po jednym parametrze względem konfiguracji bazowej (9 konfiguracji, 100 iteracj
 
 1. **Siatka** kombinacji `alpha`, `beta`, `rho` i `Q` na 20 parach (te same co w `aco_parameters.py`),
    3 seedy. Próbą kontrolną jest `alpha=0`, czyli mrówki bez feromonu.
-2. **Walidacja** na 30 innych parach i 10 seedach: konfiguracja bazowa, `alpha=0.5`, najlepsza z feromonem
-   i najlepsza bez feromonu, po awarii w wariancie warm i cold (10 mrówek × 50 iteracji).
+2. **Walidacja** na 30 innych parach i 10 seedach: konfiguracja bazowa, `alpha=0.5`, najlepsza z feromonem,
+   najlepsza bez feromonu i bez feromonu z tym samym `beta` co najlepsza z feromonem, po awarii w wariancie warm i cold (10 mrówek × 50 iteracji).
    Pary są nowe, ale sieci te same, więc wynik nie mówi nic o innych topologiach.
-3. **Czas** przed awarią łącza i po niej (warm), razem z czasem Dijkstry, mierzony osobno w jednym procesie, bo równoległe procesy zakłócają pomiar.
+3. **Czas** przed awarią łącza i po niej (warm), razem z czasem Dijkstry, na parach walidacyjnych, w których
+   można uszkodzić łącze bez odcięcia celu (3 seedy). Mierzony osobno w jednym procesie, bo równoległe
+   procesy zakłócają pomiar. Z tych danych analiza liczy też opłacalność ACO względem Dijkstry.
 
 Główna miara to `within_5`: odsetek wszystkich przebiegów z trasą najwyżej 5% droższą od optimum, przy czym
 brak trasy to porażka. Mediana `cost_ratio` pomija przebiegi bez trasy. Zapisuje

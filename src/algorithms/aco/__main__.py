@@ -41,8 +41,9 @@ def main():
     print(f"koszt:     {r.cost:.3f} ms")
     times = time_metrics(r)
     if times["time_ms"] is not None:
-        print(f"czas:      {times['time_ms']:.3f} ms do ustabilizowania trasy (iteracja {times['stable_iteration']})")
-    print(f"budżet:    {r.time:.3f} ms (wszystkie iteracje)")
+        print(f"iteracja:  {times['stable_iteration']} (w niej znaleziono końcową trasę)")
+        print(f"czas:      {times['time_ms']:.3f} ms do znalezienia tej trasy")
+    print(f"budżet:    {times['max_iterations']} iteracji, {times['total_time_ms']:.3f} ms")
 
     # dla porównania: optimum z Dijkstry
     opt = dijkstra(graph, args.source, args.target)
