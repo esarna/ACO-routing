@@ -1,5 +1,4 @@
 import random
-import time
 from pathlib import Path
 
 import networkx as nx
@@ -8,8 +7,8 @@ import pandas as pd
 from src.algorithms.aco.aco import AntColonyRouteFinder
 from src.algorithms.dijkstra.dijkstra import dijkstra
 from src.config import SEEDS, TOPOLOGIES
-from src.metrics import OPTIMAL_RATIO, TIE_TOLERANCE, adaptation_iteration, cost_ratio, route_hops
-from src.simulation import apply_failure, choose_failed_element
+from src.metrics import OPTIMAL_RATIO, TIE_TOLERANCE, adaptation_iteration, cost_ratio, route_hops, time_metrics
+from src.simulation import apply_failure, choose_failed_element, failure_candidates
 from src.structures_and_data.pairs import sample_pairs
 from src.structures_and_data.topology import load_topology
 
@@ -31,7 +30,7 @@ PRE_ITERATIONS = 50
 REROUTE_ITERATIONS = 100
 CHECKPOINTS = (10, 20, 50, 100)
 FAILURE_SEED = 0
-SCENARIO_FIELDS = ["topology", "scenario_id", "source", "target", "failure_kind", "failed_element"]
+SCENARIO_FIELDS = ["topology", "scenario_id", "source", "target", "failure_kind"]
 
 
 def configurations():
@@ -42,12 +41,16 @@ def configurations():
     return configs
 
 
-def scenario_id(source, target, failure_kind, failed_element):
-    element = f"{failed_element[0]}->{failed_element[1]}" if failure_kind == "edge" else failed_element
-    return f"{source}->{target}|{failure_kind}:{element}"
+def scenario_id(source, target, failure_kind):
+    return f"{source}->{target}|{failure_kind}"
 
 
 def build_scenarios(graph, topology, n_pairs, failure_kinds=("edge", "node"), pairs=None):
+    """Scenariusz to para i rodzaj awarii. Konkretny element wybiera fail_route() po przebiegu ACO.
+
+    Pomijamy pary, w których każda awaria na trasie Dijkstry odcina cel. Element odcinający cel leży na
+    każdej trasie, więc wystarczy poszukać takich elementów na trasie Dijkstry (cut_elements).
+    """
     if pairs is None:
         pairs = sample_pairs(graph, n_pairs, seed=0)
     scenarios = []
@@ -60,25 +63,26 @@ def build_scenarios(graph, topology, n_pairs, failure_kinds=("edge", "node"), pa
         for failure_kind in failure_kinds:
             kind_counts = counts[failure_kind]
             kind_counts["attempted"] += 1
-            failed_element = choose_failed_element(dijkstra_before.path, failure_kind, failure_seed)
-            if failed_element is None:
+            candidates = failure_candidates(dijkstra_before.path, failure_kind)
+            if not candidates:
                 kind_counts["no_failure_element"] += 1
                 continue
-            dijkstra_after = dijkstra(apply_failure(graph, failure_kind, failed_element), source, target)
-            if dijkstra_after.path is None:
+            cut_elements = [element for element in candidates
+                            if dijkstra(apply_failure(graph, failure_kind, element), source, target).path is None]
+            if len(cut_elements) == len(candidates):
                 kind_counts["disconnected"] += 1
                 continue
             kind_counts["kept"] += 1
             scenarios.append({
                 "topology": topology,
-                "scenario_id": scenario_id(source, target, failure_kind, failed_element),
+                "scenario_id": scenario_id(source, target, failure_kind),
                 "source": source,
                 "target": target,
                 "failure_kind": failure_kind,
-                "failed_element": failed_element,
+                "failure_seed": failure_seed,
+                "dijkstra_path": dijkstra_before.path,
+                "cut_elements": cut_elements,
                 "optimal_before": dijkstra_before.cost,
-                "optimal_after": dijkstra_after.cost,
-                "optimal_hops_after": route_hops(dijkstra_after.path),
             })
 
     scenario_ids = [scenario["scenario_id"] for scenario in scenarios]
@@ -87,26 +91,38 @@ def build_scenarios(graph, topology, n_pairs, failure_kinds=("edge", "node"), pa
     return scenarios, pd.DataFrame(counts.values())
 
 
+def fail_route(graph, scenario, aco_path):
+    """Awaria po przebiegu ACO: (pola do zapisania, graf po awarii, wynik Dijkstry po awarii).
+
+    Nigdy nie odcina celu. Jeśli ACO nie ma trasy, psuje się trasa Dijkstry. Inaczej konfiguracje, które
+    często nie znajdują trasy, byłyby oceniane tylko w łatwiejszych przypadkach.
+    """
+    element, source = choose_failed_element(scenario["dijkstra_path"], aco_path, scenario["failure_kind"],
+                                            scenario["failure_seed"], excluded=scenario["cut_elements"])
+    failed_graph = apply_failure(graph, scenario["failure_kind"], element)
+    return ({"failed_element": element, "failure_source": source}, failed_graph,
+            dijkstra(failed_graph, scenario["source"], scenario["target"]))
+
+
 def run_configuration(graph, scenario, config, seed):
     source, target = scenario["source"], scenario["target"]
     aco = AntColonyRouteFinder(graph, alpha=config["alpha"], beta=config["beta"],
                                rho=config["rho"], q=config["q"], seed=seed)
     aco_before = aco.find_route(source, target, num_ants=PRE_ANTS, num_iterations=PRE_ITERATIONS)
 
-    failed_graph = apply_failure(graph, scenario["failure_kind"], scenario["failed_element"])
+    failure, failed_graph, dijkstra_after = fail_route(graph, scenario, aco_before.path)
     failure_hit_aco_route = aco_before.path is not None and not nx.is_path(failed_graph, aco_before.path)
 
-    reroute_start = time.perf_counter()
     aco.rng = random.Random(1000 + seed)
     aco_after = aco.reroute(failed_graph, source, target,
                             num_ants=config["reroute_ants"], num_iterations=REROUTE_ITERATIONS)
-    time_ms = (time.perf_counter() - reroute_start) * 1000
 
-    optimal_cost = scenario["optimal_after"]
+    optimal_cost = dijkstra_after.cost
     found = aco_after.path is not None
     iteration = adaptation_iteration(aco_after.history, optimal_cost)
     row = {
         **{field: scenario[field] for field in SCENARIO_FIELDS},
+        **failure,
         "seed": seed,
         **config,
         "found_before": aco_before.path is not None,
@@ -119,7 +135,8 @@ def run_configuration(graph, scenario, config, seed):
         "route_hops": route_hops(aco_after.path),
         "adaptation_iteration": iteration,
         "adaptation_success": iteration is not None,
-        "time_ms": time_ms,
+        **time_metrics(aco_after, optimal_cost),
+        "dijkstra_time_ms": dijkstra_after.time,
     }
     for checkpoint in CHECKPOINTS:
         best_cost = aco_after.history[checkpoint - 1]["best_cost"]

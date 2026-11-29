@@ -78,7 +78,9 @@ def test_same_seed_gives_same_result(simple_graph):
 
     assert r1.path == r2.path
     assert r1.cost == r2.cost
-    assert r1.history == r2.history
+    # wszystko poza zmierzonym czasem
+    without_time = [[{k: v for k, v in entry.items() if k != "time_ms"} for entry in r.history] for r in (r1, r2)]
+    assert without_time[0] == without_time[1]
 
 
 def test_seed_does_not_touch_global_random(simple_graph):

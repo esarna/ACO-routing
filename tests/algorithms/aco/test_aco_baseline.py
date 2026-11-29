@@ -1,7 +1,9 @@
 import math
 
-from src.experiments.aco_baseline import run_aco
-from src.experiments.dijkstra_baseline import run_failure_scenarios
+from src.algorithms.aco.aco import AntColonyRouteFinder
+from src.algorithms.dijkstra.dijkstra import dijkstra
+from src.experiments.aco_baseline import NUM_ANTS, NUM_ITERATIONS, run_aco
+from src.simulation import failure_candidates
 from src.structures_and_data.pairs import sample_pairs
 from src.structures_and_data.topology import load_topology
 
@@ -23,13 +25,24 @@ def test_baseline_has_row_per_pair_and_seed():
     assert (found["cost_ratio"] >= 1 - TOLERANCE).all()
 
 
-def test_failures_use_same_edge_as_dijkstra():
-    graph, pairs, _, failures = run_small()
-    dijkstra_failures = run_failure_scenarios(graph, pairs, "Ans")
-    expected = dict(zip(zip(dijkstra_failures["source"], dijkstra_failures["target"]),
-                        dijkstra_failures["failed_edge"]))
+def test_failure_hits_shared_edge_or_aco_route():
+    graph, _, _, failures = run_small()
+    assert len(failures) > 0
     for _, row in failures.iterrows():
-        assert row["failed_edge"] == expected[(row["source"], row["target"])]
+        aco = AntColonyRouteFinder(graph, seed=row["seed"])
+        aco_path = aco.find_route(row["source"], row["target"], NUM_ANTS, NUM_ITERATIONS).path
+        on_aco = set(failure_candidates(aco_path, "edge"))
+        on_both = on_aco & set(failure_candidates(dijkstra(graph, row["source"], row["target"]).path, "edge"))
+        assert row["failed_edge"] in (on_both or on_aco)
+        assert row["failure_source"] == ("common" if on_both else "aco")
+
+
+def test_saved_times_are_ordered():
+    _, _, baseline, failures = run_small()
+    for frame in (baseline, failures):
+        found = frame[frame["time_ms"].notna()]
+        assert (found["first_route_time_ms"] <= found["time_ms"]).all()
+        assert (found["time_ms"] <= found["total_time_ms"]).all()
 
 
 def test_failure_costs_are_consistent():
@@ -37,6 +50,6 @@ def test_failure_costs_are_consistent():
     for _, row in failures.iterrows():
         if row["disconnected"]:
             assert math.isinf(row["cost_after"])
-        else:
+        elif row["found_after"]:
             assert row["cost_ratio_vs_optimal"] >= 1 - TOLERANCE
             assert math.isclose(row["cost_ratio"], row["cost_after"] / row["cost_before"])

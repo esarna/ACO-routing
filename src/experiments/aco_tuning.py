@@ -8,7 +8,7 @@
    nie jest od niej lepsze, to feromon nie pomaga.
 2. Walidacja (inne pary niż w siatce, więcej seedów): konfiguracja bazowa, najlepsza z aco_parameters.py,
    najlepsza z feromonem i najlepsza bez feromonu. Po awarii każda w wariancie warm i cold.
-3. Czas: osobny pomiar w jednym procesie. W siatce i walidacji czasu nie zapisujemy, bo równoległe
+3. Czas do ustabilizowania trasy, przed awarią i po niej: osobny pomiar w jednym procesie. W siatce i walidacji czasu nie zapisujemy, bo równoległe
    procesy zakłócają pomiar.
 
 Miara wyboru to within_5: odsetek WSZYSTKICH przebiegów z trasą najwyżej 5% droższą od optimum. Brak trasy
@@ -28,9 +28,8 @@ import pandas as pd
 from src.algorithms.aco.aco import AntColonyRouteFinder
 from src.algorithms.dijkstra.dijkstra import dijkstra
 from src.config import SEEDS, TOPOLOGIES
-from src.experiments.aco_parameters import build_scenarios
-from src.metrics import OPTIMAL_RATIO, adaptation_iteration, cost_ratio, route_hops
-from src.simulation import apply_failure
+from src.experiments.aco_parameters import build_scenarios, fail_route
+from src.metrics import OPTIMAL_RATIO, adaptation_iteration, cost_ratio, route_hops, time_metrics
 from src.structures_and_data.pairs import sample_pairs
 from src.structures_and_data.topology import load_topology
 
@@ -114,20 +113,20 @@ def run_task(task):
                      "optimal_hops": route_hops(optimum.path), **result_fields(before, optimum.cost)})
 
         for scenario in scenarios:
-            failed_graph = apply_failure(graph, scenario["failure_kind"], scenario["failed_element"])
-            after = {**common, "seed": seed, "failure_kind": scenario["failure_kind"],
-                     "optimal_hops": scenario["optimal_hops_after"]}
+            failure, failed_graph, optimum_after = fail_route(graph, scenario, before.path)
+            after = {**common, "seed": seed, "failure_kind": scenario["failure_kind"], **failure,
+                     "optimal_hops": route_hops(optimum_after.path)}
 
             # kopia feromonów, żeby awaria łącza i węzła startowały z tego samego stanu
             warm = AntColonyRouteFinder(graph, seed=1000 + seed, **config)
             warm.pheromones = dict(trained.pheromones)
             result = warm.reroute(failed_graph, source, target, REROUTE_ANTS, REROUTE_ITERATIONS)
-            rows.append({**after, "phase": "after_warm", **result_fields(result, scenario["optimal_after"])})
+            rows.append({**after, "phase": "after_warm", **result_fields(result, optimum_after.cost)})
 
             if with_cold:
                 cold = AntColonyRouteFinder(failed_graph, seed=1000 + seed, **config)
                 result = cold.find_route(source, target, REROUTE_ANTS, REROUTE_ITERATIONS)
-                rows.append({**after, "phase": "after_cold", **result_fields(result, scenario["optimal_after"])})
+                rows.append({**after, "phase": "after_cold", **result_fields(result, optimum_after.cost)})
     return rows
 
 
@@ -178,21 +177,36 @@ def select_configurations(ranking):
     }
 
 
+def dijkstra_time(graph, source, target):
+    return statistics.median(dijkstra(graph, source, target).time for _ in range(5))
+
+
 def measure_time(selected, pairs_by_topology, seeds):
-    """Czas trasy przed awarią, w jednym procesie. Dijkstra: mediana z 5 powtórzeń na parę."""
+    """Czasy ACO przed awarią łącza i po niej (warm), w jednym procesie.
+
+    Awaria zależy od trasy ACO, więc w każdym wierszu jest też czas Dijkstry na tym samym grafie
+    (dijkstra_time_ms, mediana z 5 powtórzeń).
+    """
     rows = []
     for topology, pairs in pairs_by_topology.items():
         graph = cached_topology(topology)
-        for source, target in pairs:
-            times = [dijkstra(graph, source, target).time for _ in range(5)]
-            rows.append({"topology": topology, "source": source, "target": target,
-                         "role": "Dijkstra", "time_ms": statistics.median(times)})
+        scenarios, _ = build_scenarios(graph, topology, len(pairs), failure_kinds=("edge",), pairs=pairs)
+        for scenario in scenarios:
+            source, target = scenario["source"], scenario["target"]
+            before_ms = dijkstra_time(graph, source, target)
             for role, config in selected.items():
                 for seed in seeds:
-                    result = AntColonyRouteFinder(graph, seed=seed, **config).find_route(
-                        source, target, PRE_ANTS, PRE_ITERATIONS)
-                    rows.append({"topology": topology, "source": source, "target": target,
-                                 "role": role, "time_ms": result.time})
+                    common = {"topology": topology, "source": source, "target": target, "role": role, "seed": seed}
+                    aco = AntColonyRouteFinder(graph, seed=seed, **config)
+                    before = aco.find_route(source, target, PRE_ANTS, PRE_ITERATIONS)
+                    rows.append({**common, "phase": "before", "dijkstra_time_ms": before_ms,
+                                 **time_metrics(before, scenario["optimal_before"])})
+
+                    failure, failed_graph, optimum = fail_route(graph, scenario, before.path)
+                    after = aco.reroute(failed_graph, source, target, REROUTE_ANTS, REROUTE_ITERATIONS)
+                    rows.append({**common, "phase": "after_warm", **failure,
+                                 "dijkstra_time_ms": dijkstra_time(failed_graph, source, target),
+                                 **time_metrics(after, optimum.cost)})
     return pd.DataFrame(rows)
 
 

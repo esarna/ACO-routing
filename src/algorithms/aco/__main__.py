@@ -8,6 +8,7 @@ import argparse
 import random
 
 from src.algorithms.aco.aco import AntColonyRouteFinder
+from src.metrics import time_metrics
 from src.structures_and_data.topology import load_topology
 from src.algorithms.dijkstra.dijkstra import dijkstra
 
@@ -38,7 +39,10 @@ def main():
     print(f"trasa:     {r.path}")
     print(f"etykiety:  {labels}")
     print(f"koszt:     {r.cost:.3f} ms")
-    print(f"czas:      {r.time:.3f} ms")
+    times = time_metrics(r)
+    if times["time_ms"] is not None:
+        print(f"czas:      {times['time_ms']:.3f} ms do ustabilizowania trasy (iteracja {times['stable_iteration']})")
+    print(f"budżet:    {r.time:.3f} ms (wszystkie iteracje)")
 
     # dla porównania: optimum z Dijkstry
     opt = dijkstra(graph, args.source, args.target)

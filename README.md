@@ -52,8 +52,8 @@ daje zawsze tę samą trasę (ACO ma własny generator `random.Random(seed)`).
 
 ### Symulacja awarii
 
-Symulator wyznacza trasę Dijkstrą i ACO, uszkadza łącze lub węzeł na trasie Dijkstry i wyznacza
-trasy ponownie na tym samym grafie po awarii:
+Symulator wyznacza trasę Dijkstrą i ACO, uszkadza łącze lub węzeł i wyznacza trasy ponownie
+na tym samym grafie po awarii. Jak wybierana jest awaria, opisuje sekcja [Wybór awarii](#wybór-awarii).
 
 ```bash
 python run_simulation.py Geant2010 0 20 --failure edge    # awaria łącza
@@ -72,7 +72,8 @@ python run_simulation.py Geant2010 16 25 --failure node   # awaria węzła
 Jeśli `source` i `target` nie zostaną podane, para węzłów jest losowana z `--seed`.
 
 Program wypisuje trasę, koszt, czas i stosunek do optimum dla obu algorytmów przed i po awarii.
-ACO po awarii korzysta z feromonów zebranych przed nią.
+ACO po awarii korzysta z feromonów zebranych przed nią. Czas ACO to czas do ustabilizowania trasy
+(patrz [Pomiar czasu](#pomiar-czasu)).
 
 ### Wizualizacja
 
@@ -93,13 +94,14 @@ Krok 0 to stan początkowy: w kolejce Dijkstry jest tylko źródło, a w ACO fer
 startową. Oba algorytmy robią po jednym kroku na raz. Ten, który skończy wcześniej, czeka na swoim
 wyniku, a potem następuje awaria i oba liczą trasę od nowa. Pod panelami są wykres najlepszego
 kosztu ACO (pomarańczowy), optimum Dijkstry (fioletowa linia przerywana) i tabela z kosztem,
-różnicą ACO względem optimum Dijkstry (+n%), liczbą skoków, liczbą kroków i czasem. Wyniku, którego jeszcze nie ma, pokazuje kreska: Dijkstra ma wynik dopiero po dojściu do celu, a ACO pokazuje najlepszą dotąd znalezioną trasę.
+różnicą ACO względem optimum Dijkstry (+n%), liczbą skoków, liczbą kroków i czasem. Czas ACO to czas do ostatniej jak dotąd zmiany najlepszej trasy,
+więc przestaje rosnąć, gdy trasa się ustabilizuje. Wyniku, którego jeszcze nie ma, pokazuje kreska: Dijkstra ma wynik dopiero po dojściu do celu, a ACO pokazuje najlepszą dotąd znalezioną trasę.
 
 | Parametr | Domyślnie | Znaczenie |
 |---|---|---|
 | `topology` | `Geant2010` | nazwa topologii z `data/raw/` |
 | `source`, `target` | losowe | id węzłów (od 0); bez nich para jest losowana z `--seed` |
-| `--failure edge\|node` | `edge` | awaria łącza albo węzła na trasie Dijkstry |
+| `--failure edge\|node` | `edge` | awaria łącza albo węzła wspólnego dla obu tras, a jeśli go nie ma, na trasie ACO |
 | `--seed` | 0 | ziarno: para węzłów, wybór uszkodzonego elementu, losowość mrówek |
 | `--speed` | 10 | kroki na sekundę na starcie (1, 2, 5, 10, 20, 40) |
 | `--ants` | 20 | mrówki na iterację przed awarią |
@@ -119,6 +121,13 @@ python run_visualization.py Deltacom 0 50 --ants 40 --iterations 100   # duża s
 python run_visualization.py Geant2010 0 20 --rho 0.3 --reroute-iterations 30   # szybsze parowanie
 python run_visualization.py Geant2010 0 20 --alpha 2 --beta 1  # mocniej feromon, słabiej heurystyka
 ```
+
+Ten sam seed (domyślnie zawsze 0) i te same argumenty dają ten sam przebieg (poza zmierzonymi
+czasami). Przy małej zmianie parametrów przebieg jest zwykle podobny, bo każda mrówka ma własny ciąg
+losowy z (seed, faza, iteracja, numer mrówki), a wybór awarii nie zmienia się, dopóki ten sam element
+ma najniższą pozycję wśród kandydatów. Nie da się tego zagwarantować: feromon wzmacnia małe różnice
+i czasem trasa jednak się zmieni. Symulator i wizualizacja używają do tego `StableAntColony` z
+`src/simulation.py`. `run_aco.py` i eksperymenty używają zwykłego ACO (jeden ciąg losowy na przebieg).
 
 Domyślne wartości to te same, których używają `run_simulation.py` i eksperymenty. Przy domyślnych
 parametrach ACO trasy i koszty są identyczne z `run_simulation.py` dla tych samych argumentów
@@ -196,8 +205,8 @@ data/raw/                   topologie z Topology Zoo (.graphml)
 data/survey.csv             statystyki wszystkich topologii (wynik src/structures_and_data/survey.py)
 
 src/config.py               stałe: parametry modelu opóźnień, wybrane topologie, ziarna
-src/simulation.py           awarie łącza i węzła, run_scenario(): scenariusz przed i po awarii
-src/metrics.py              metryki pojedynczego wyniku: cost_ratio, route_hops, adaptation_iteration
+src/simulation.py           wybór awarii łącza i węzła, StableAntColony, run_scenario(): przed i po awarii
+src/metrics.py              metryki pojedynczego wyniku: koszt, skoki, adaptacja, czasy (time_metrics)
 src/algorithms/dijkstra/
     dijkstra.py             Dijkstra i reroute() po awarii
     __main__.py             jedna trasa z linii poleceń
@@ -206,7 +215,7 @@ src/algorithms/aco/
     __main__.py             jedna trasa z linii poleceń
 src/experiments/
     dijkstra_baseline.py    Dijkstra: trasy bazowe i awaria łącza na trasie
-    aco_baseline.py         ACO: trasy bazowe i ta sama awaria łącza co u Dijkstry
+    aco_baseline.py         ACO: trasy bazowe i awaria łącza na trasie ACO (w miarę możliwości wspólnego)
     aco_memory.py           ACO po awarii: z zachowanymi feromonami (warm) vs od zera (cold)
     aco_parameters.py       ACO po awarii: zmiana jednego parametru naraz
     aco_tuning.py           siatka alpha × beta × rho × Q, walidacja na nowych parach, pomiar czasu
@@ -221,7 +230,8 @@ src/structures_and_data/
     survey.py               przegląd i wybór topologii
 
 tests/test_topology.py      testy topologii i modelu opóźnień
-tests/test_simulation.py    testy integracyjne symulatora (awaria łącza i węzła)
+tests/test_metrics.py       czasy: stabilizacja, pierwsza trasa, 5% od optimum
+tests/test_simulation.py    symulator, wybór awarii, powtarzalność mrówek
 tests/test_visualization.py zgodność klatek z symulatorem, rysowanie bez okna
 tests/test_aco_baseline.py  wyniki ACO w formacie Dijkstry
 tests/test_aco_tuning.py    siatka, podział par, miary i przedziały ufności
@@ -296,7 +306,48 @@ Algorytmy zwracają `RouteResult` (`src/structures_and_data/result.py`):
 
 - `path`: lista węzłów od źródła do celu albo `None`, jeśli trasy nie ma,
 - `cost`: suma wag w ms (`math.inf`, gdy brak trasy),
-- `time`: czas obliczeń w ms (oba algorytmy mierzą `time.perf_counter()`).
+- `time`: cały czas obliczeń w ms (oba algorytmy mierzą `time.perf_counter()`); w ACO to cały budżet
+  iteracji, dlatego do porównań służy `time_metrics()`,
+- `history`: w ACO dla każdej iteracji najlepsza dotąd trasa, jej koszt i czas od startu; w Dijkstrze `None`.
+
+## Wybór awarii
+
+`choose_failed_element()` w `src/simulation.py` uszkadza, w tej kolejności:
+
+1. element wspólny dla tras Dijkstry i ACO (`failure_source = "common"`),
+2. element trasy ACO (`"aco"`),
+3. element trasy Dijkstry (`"dijkstra"`), tylko gdy na trasie ACO nie ma czego uszkodzić: ACO nie
+   znalazło trasy albo przy awarii węzła jego trasa nie ma węzłów pośrednich.
+
+Awaria zależy więc od trasy ACO i w różnych konfiguracjach może trafić w inny element. Każdy element
+ma stałą pozycję losową z (seed, element) i wybierany jest ten z najniższą, więc podobne trasy
+zwykle dostają tę samą awarię. Dijkstra liczy optimum dla tej samej awarii co ACO. `aco_memory.py`
+pomija przypadek 3. `dijkstra_baseline.py` nie uruchamia ACO i nadal uszkadza pierwsze łącze
+trasy Dijkstry.
+
+## Pomiar czasu
+
+ACO nie wie, kiedy skończyć, więc cały czas działania zależy głównie od ustawionej liczby iteracji.
+Dlatego `time_metrics()` w `src/metrics.py` liczy kilka czasów (w ms, od startu fazy):
+
+| Kolumna | Znaczenie |
+|---|---|
+| `time_ms` | do ustabilizowania trasy: koniec iteracji, po której najlepsza trasa już się nie zmieniła |
+| `stable_iteration` | numer tej iteracji (od 1) |
+| `first_route_time_ms` | do pierwszej działającej trasy, czyli do przywrócenia łączności |
+| `adaptation_time_ms` | do pierwszej trasy najwyżej 5% droższej od optimum |
+| `total_time_ms` | cały budżet iteracji |
+
+Jeśli zdarzenie nie nastąpiło, pole jest puste. Dla Dijkstry wszystkie czasy są równe, bo od razu
+zwraca optimum. Do czasu po awarii wlicza się usunięcie feromonów z uszkodzonych łączy.
+
+Czas stabilizacji ma dwa ograniczenia:
+- Wiadomo go dopiero po całym budżecie, a dłuższy budżet może dać późniejszą poprawę trasy.
+- Krótki czas może oznaczać, że ACO szybko utknęło na złej trasie.
+
+Dlatego po awarii ACO najlepiej porównywać z Dijkstrą przez `adaptation_time_ms` **razem z odsetkiem
+przebiegów, które osiągnęły 5%**, a `time_ms` podawać obok jakości trasy. Kolumna `dijkstra_time_ms`
+w wynikach po awarii to czas Dijkstry dla tej samej awarii.
 
 ## Eksperymenty
 
@@ -313,19 +364,20 @@ z zachowanymi feromonami. Zapisuje:
 
 - `results/aco_<topologia>.csv`: te same kolumny co `dijkstra_<topologia>.csv` oraz `seed`, `found`,
   `optimal_cost` (koszt Dijkstry) i `cost_ratio` (ACO / optimum);
-- `results/aco_failures_<topologia>.csv`: awaria **tego samego łącza** co w `dijkstra_failures_*.csv`
-  (pierwsze łącze trasy Dijkstry), więc wiersze łączą się po `(topology, source, target)`. Kolumny są
-  te same co u Dijkstry, a `cost_ratio` to koszt po awarii / koszt przed. Dodatkowo są `seed`,
-  `found_after`, `failure_hit_aco_route` (czy awaria trafiła w trasę ACO), `route_survived` (stara trasa
-  ACO przetrwała i była tańsza od wyniku reroute, tak jak w symulatorze), `optimal_after`,
-  `cost_ratio_vs_optimal` i `adaptation_iteration`. Pary, dla których ACO przed awarią nie znalazło
-  trasy, są pomijane.
+- `results/aco_failures_<topologia>.csv`: awaria łącza wybrana osobno dla każdego seeda (patrz
+  [Wybór awarii](#wybór-awarii)). Nie jest to ta sama awaria co w `dijkstra_failures_*.csv`, więc tych
+  plików nie należy łączyć. Wynik Dijkstry po tej samej awarii jest w kolumnach `optimal_after` i
+  `dijkstra_time_ms`. `cost_ratio` to koszt po awarii / koszt przed, a `cost_ratio_vs_optimal` to koszt
+  po awarii / optimum. Dodatkowo są `seed`, `failure_source`, `found_after` i `adaptation_iteration`.
+  Przebiegi, w których ACO nie znalazło trasy przed awarią, są pomijane.
+
+Oba pliki mają też czasy opisane w sekcji [Pomiar czasu](#pomiar-czasu).
 
 `src/experiments/aco_memory.py` dla każdej topologii bierze 10 par i seedy 0–9, uszkadza łącze lub
-węzeł na trasie ACO i porównuje ACO z zachowanymi feromonami (warm) z ACO od zera (cold) przy tym
+węzeł na trasie ACO (w miarę możliwości wspólny z trasą Dijkstry) i porównuje ACO z zachowanymi feromonami (warm) z ACO od zera (cold) przy tym
 samym budżecie. Zapisuje `results/aco_memory_{raw,counts,variants,pairs}_<topologia>.csv`.
 
-`src/experiments/aco_parameters.py` bierze 20 par i seedy 0–9, uszkadza element trasy Dijkstry i zmienia
+`src/experiments/aco_parameters.py` bierze 20 par i seedy 0–9, wybiera awarię po każdym przebiegu ACO i zmienia
 po jednym parametrze względem konfiguracji bazowej (9 konfiguracji, 100 iteracji po awarii). Zapisuje
 `results/aco_parameters_{scenarios,counts,raw,summary,vs_baseline}_<topologia>.csv`.
 
@@ -336,7 +388,7 @@ po jednym parametrze względem konfiguracji bazowej (9 konfiguracji, 100 iteracj
 2. **Walidacja** na 30 innych parach i 10 seedach: konfiguracja bazowa, `alpha=0.5`, najlepsza z feromonem
    i najlepsza bez feromonu, po awarii w wariancie warm i cold (10 mrówek × 50 iteracji).
    Pary są nowe, ale sieci te same, więc wynik nie mówi nic o innych topologiach.
-3. **Czas** mierzony osobno w jednym procesie, bo równoległe procesy zakłócają pomiar.
+3. **Czas** przed awarią łącza i po niej (warm), razem z czasem Dijkstry, mierzony osobno w jednym procesie, bo równoległe procesy zakłócają pomiar.
 
 Główna miara to `within_5`: odsetek wszystkich przebiegów z trasą najwyżej 5% droższą od optimum, przy czym
 brak trasy to porażka. Mediana `cost_ratio` pomija przebiegi bez trasy. Zapisuje

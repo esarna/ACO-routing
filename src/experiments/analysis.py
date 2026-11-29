@@ -146,13 +146,14 @@ def baseline_section(report):
             "within_5": pct(b["within_5"].mean()),
             "mediana kosztu / opt.": f"{b['cost_ratio'].median():.3f}",
             "within_5 po awarii": pct(a["within_5"].mean()),
-            "awaria trafia w trasę ACO": pct(a["failure_hit_aco_route"].mean()),
-            "within_5 po trafieniu": pct(a.loc[a["failure_hit_aco_route"], "within_5"].mean()),
+            "awaria na wspólnym łączu": pct((a["failure_source"] == "common").mean()),
             "czas ACO / Dijkstra": f"{b['time_ms'].median() / d['time_ms'].median():.0f}×",
+            "czas po awarii": f"{a['time_ms'].median() / a['dijkstra_time_ms'].median():.0f}×",
         })
     report.add("## 1. ACO bazowe a Dijkstra\n", md_table(rows),
-               "Po awarii liczy się tu też stara trasa ACO, jeśli przetrwała i była tańsza. Wiersze po awarii "
-               "obejmują tylko przebiegi, w których ACO miało trasę przed awarią i cel jest osiągalny.\n")
+               "Awaria trafia w łącze wspólne dla tras ACO i Dijkstry, a jeśli takiego nie ma, w łącze trasy ACO. "
+               "Wiersze po awarii obejmują tylko przebiegi, w których ACO miało trasę przed awarią i cel jest "
+               "osiągalny. Czas ACO to czas do ustabilizowania trasy, mediana z przebiegów, które znalazły trasę.\n")
 
     fig, axes = panels(2, width=5.6, sharey=True)
     for ax, frame, column, title in ((axes[0, 0], aco, "cost_ratio", "przed awarią"),
@@ -250,13 +251,13 @@ def parameters_section(report):
         stats = []
         rows.append({"topologia": topology, "konfiguracja": "baseline", "trasa": pct(base["found"].mean()),
                      "within_5": pct(base["within_5"].mean()), "różnica within_5": "–",
-                     "mediana czasu [ms]": f"{base['time_ms'].median():.0f}"})
+                     "czas do stabilizacji [ms]": f"{base['time_ms'].median():.0f}"})
         for config in configs:
             group = part[part["config"] == config]
             stats.append(paired_difference(group, base, keys))
             rows.append({"topologia": topology, "konfiguracja": config, "trasa": pct(group["found"].mean()),
                          "within_5": pct(group["within_5"].mean()), "różnica within_5": points(stats[-1]),
-                         "mediana czasu [ms]": f"{group['time_ms'].median():.0f}"})
+                         "czas do stabilizacji [ms]": f"{group['time_ms'].median():.0f}"})
         mean, low, high = 100 * np.array(stats).T
         ax.axvline(0, color=MUTED, linewidth=1)
         ax.errorbar(mean, y, xerr=[mean - low, high - mean], fmt="o", color=BLUE, markersize=7, elinewidth=1.5)
@@ -401,25 +402,64 @@ def time_section(report):
     raw = report.read("aco_tuning_time.csv")
     if raw is None:
         return
-    roles = ["Dijkstra", *ROLES]
-    medians = raw.groupby(["topology", "role"])["time_ms"].median()
+    if "total_time_ms" not in raw:
+        report.missing.append("aco_tuning_time.csv w nowym formacie (uruchom krok tuning)")
+        return
+
+    def ms(value):
+        return "–" if pd.isna(value) else f"{value:.3g}"
+
+    phases = ("before", "after_warm")
     rows = []
-    fig, axes = panels(len(TOPOLOGIES), sharey=True, sharex=True)
-    for ax, topology in zip(axes[0], TOPOLOGIES):
-        reference = medians[topology, "Dijkstra"]
-        for i, role in enumerate(reversed(roles)):
-            value = medians[topology, role]
-            ax.scatter(value, i, s=60, color=VIOLET if role == "Dijkstra" else ROLE_COLORS[role], zorder=3)
-            ax.annotate(f"{value:.2g} ms", (value, i), xytext=(0, 8), textcoords="offset points", ha="center",
-                        fontsize=9)
-            rows.append({"topologia": topology, "algorytm": role, "mediana czasu [ms]": f"{value:.3g}",
-                         "względem Dijkstry": f"{value / reference:.0f}×"})
-        ax.set(title=topology, xscale="log", xlabel="mediana czasu [ms], skala log", ylim=(-0.5, len(roles) - 0.3))
-        ax.set_yticks(range(len(roles)), list(reversed(roles)))
-    axes[0, 0].set_xlim(medians.min() / 3, medians.max() * 3)
-    finish(fig, "Czas wyznaczenia jednej trasy (ACO: 20 mrówek × 50 iteracji)")
-    report.add("## 6. Czas obliczeń\n", md_table(rows))
-    report.save(fig, "08_czas.png", "Czas obliczeń")
+    fig, axes = plt.subplots(len(phases), len(TOPOLOGIES), figsize=(12.9, 7), layout="constrained",
+                             sharex=True, sharey=True)
+    names = ["Dijkstra", *ROLES]
+    for line, phase in zip(axes, phases):
+        for ax, topology in zip(line, TOPOLOGIES):
+            part = raw[(raw["topology"] == topology) & (raw["phase"] == phase)]
+            reference = part["dijkstra_time_ms"].median()
+            points_to_draw = [("Dijkstra", VIOLET, reference, None)]
+            for role in ROLES:
+                group = part[part["role"] == role]
+                stable = group["time_ms"].median()
+                points_to_draw.append((role, ROLE_COLORS[role], stable, group["first_route_time_ms"].median()))
+                rows.append({
+                    "topologia": topology, "faza": PHASES[phase], "konfiguracja": role,
+                    "Dijkstra [ms]": ms(reference),
+                    "znaleziona trasa": pct(group["time_ms"].notna().mean()),
+                    "pierwsza trasa [ms]": ms(group["first_route_time_ms"].median()),
+                    "stabilizacja [ms]": ms(stable),
+                    "stabilizacja / Dijkstra": "–" if pd.isna(stable) else f"{stable / reference:.0f}×",
+                    "do 5% od optimum": pct(group["adaptation_time_ms"].notna().mean()),
+                    "czas do 5% [ms]": ms(group["adaptation_time_ms"].median()),
+                    "cały budżet [ms]": ms(group["total_time_ms"].median()),
+                })
+            for i, (_, color, value, first) in enumerate(reversed(points_to_draw)):
+                if first is not None:
+                    ax.hlines(i, first, value, color=GRID, linewidth=3)
+                    ax.scatter(first, i, s=45, facecolor="white", edgecolor=color, linewidth=1.5, zorder=3)
+                ax.scatter(value, i, s=60, color=color, zorder=4)
+                ax.annotate(f"{ms(value)} ms", (value, i), xytext=(0, 8), textcoords="offset points", ha="center",
+                            fontsize=9)
+            ax.set(title=f"{topology}, {PHASES[phase]}", xscale="log", ylim=(-0.5, len(names) - 0.3))
+            ax.set_yticks(range(len(names)), list(reversed(names)))
+    for ax in axes[-1]:
+        ax.set_xlabel("mediana czasu [ms], skala log")
+    marks = [plt.Line2D([], [], marker="o", linestyle="", color=MUTED, markerfacecolor=face, label=label)
+             for face, label in (("white", "pierwsza działająca trasa ACO"),
+                                 (MUTED, "ustabilizowana trasa ACO (Dijkstra: gotowy wynik)"))]
+    fig.legend(handles=marks, loc="outside lower center", ncols=2)
+    finish(fig, "Czas do trasy: Dijkstra i ACO")
+    report.add("## 6. Czas do trasy\n",
+               "- **Stabilizacja**: koniec iteracji, po której najlepsza trasa już się nie zmieniła. Wiadomo to "
+               "dopiero po całym budżecie. Krótki czas może też oznaczać, że ACO szybko utknęło na złej trasie, "
+               "dlatego trzeba go czytać razem z kolumną „do 5% od optimum”.\n"
+               "- **Czas do 5%**: pierwsza trasa najwyżej 5% droższa od optimum. Kolumna obok mówi, jaka część "
+               "przebiegów w ogóle ją znalazła.\n"
+               "- Każda mediana czasu obejmuje tylko przebiegi, w których dane zdarzenie nastąpiło, więc jej "
+               "wartości dla różnych konfiguracji mogą pochodzić z różnych przebiegów.\n",
+               md_table(rows))
+    report.save(fig, "08_czas.png", "Czas do trasy")
 
 
 def analyze(results):

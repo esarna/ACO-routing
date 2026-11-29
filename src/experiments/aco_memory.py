@@ -7,13 +7,13 @@ import pandas as pd
 from src.algorithms.aco.aco import AntColonyRouteFinder
 from src.algorithms.dijkstra.dijkstra import dijkstra
 from src.config import SEEDS, TOPOLOGIES
-from src.metrics import OPTIMAL_RATIO, TIE_TOLERANCE, adaptation_iteration, cost_ratio
+from src.metrics import OPTIMAL_RATIO, TIE_TOLERANCE, adaptation_iteration, cost_ratio, time_metrics
 from src.simulation import apply_failure, choose_failed_element
 from src.structures_and_data.pairs import sample_pairs
 from src.structures_and_data.topology import load_topology
 
 
-def variant_row(scenario, algorithm, result, optimal_cost, time_ms):
+def variant_row(scenario, algorithm, result, optimal_cost, dijkstra_time_ms, setup_ms=0.0):
     found = result.path is not None
     iteration = adaptation_iteration(result.history, optimal_cost)
     return {
@@ -23,7 +23,8 @@ def variant_row(scenario, algorithm, result, optimal_cost, time_ms):
         "cost": result.cost if found else None,
         "optimal_cost": optimal_cost,
         "cost_ratio": cost_ratio(result.cost, optimal_cost),
-        "time_ms": time_ms,
+        **time_metrics(result, optimal_cost, setup_ms),
+        "dijkstra_time_ms": dijkstra_time_ms,
         "adaptation_iteration": iteration,
         "adaptation_success": iteration is not None,
         "disconnected": optimal_cost is None,
@@ -39,24 +40,24 @@ def compare_warm_cold(graph, topology, source, target, failure_kind, seed, rerou
 
     if aco_before.path is None:
         return [], "no_initial_aco_route"
-    failed_element = choose_failed_element(aco_before.path, failure_kind, seed)
-    if failed_element is None:
+    dijkstra_before = dijkstra(graph, source, target)
+    failed_element, failure_source = choose_failed_element(dijkstra_before.path, aco_before.path, failure_kind, seed)
+    # źródło "dijkstra" oznacza, że na trasie ACO nie ma czego uszkodzić
+    if failure_source not in ("common", "aco"):
         return [], "no_failure_element"
 
     failed_graph = apply_failure(graph, failure_kind, failed_element)
     dijkstra_after = dijkstra(failed_graph, source, target)
     optimal_after = dijkstra_after.cost if dijkstra_after.path is not None else None
 
-    warm_start = time.perf_counter()
     aco.rng = random.Random(reroute_seed)
     warm = aco.reroute(failed_graph, source, target,
                        num_ants=reroute_ants, num_iterations=reroute_iterations)
-    warm_time_ms = (time.perf_counter() - warm_start) * 1000
 
     cold_start = time.perf_counter()
     cold_aco = AntColonyRouteFinder(failed_graph, seed=reroute_seed, **aco_params)
+    cold_setup_ms = (time.perf_counter() - cold_start) * 1000
     cold = cold_aco.find_route(source, target, num_ants=reroute_ants, num_iterations=reroute_iterations)
-    cold_time_ms = (time.perf_counter() - cold_start) * 1000
 
     scenario = {
         "topology": topology,
@@ -66,10 +67,11 @@ def compare_warm_cold(graph, topology, source, target, failure_kind, seed, rerou
         "reroute_seed": reroute_seed,
         "failure_kind": failure_kind,
         "failed_element": failed_element,
+        "failure_source": failure_source,
     }
     rows = [
-        variant_row(scenario, "aco_warm", warm, optimal_after, warm_time_ms),
-        variant_row(scenario, "aco_cold", cold, optimal_after, cold_time_ms),
+        variant_row(scenario, "aco_warm", warm, optimal_after, dijkstra_after.time),
+        variant_row(scenario, "aco_cold", cold, optimal_after, dijkstra_after.time, cold_setup_ms),
     ]
     return rows, None
 

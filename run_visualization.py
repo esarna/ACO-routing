@@ -19,7 +19,8 @@ def main():
     parser.add_argument("source", nargs="?", help="id węzła źródłowego (bez niego para jest losowana)")
     parser.add_argument("target", nargs="?", help="id węzła docelowego")
     parser.add_argument("--failure", choices=["edge", "node"], default="edge",
-                        help="awaria łącza albo węzła na trasie Dijkstry (domyślnie edge)")
+                        help="awaria łącza albo węzła wspólnego dla obu tras,"
+                             " a jeśli go nie ma, na trasie ACO (domyślnie edge)")
     parser.add_argument("--seed", type=int, default=0,
                         help="ziarno: para węzłów, wybór awarii i losowość mrówek (domyślnie 0)")
     parser.add_argument("--speed", type=float, default=10.0,

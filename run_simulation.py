@@ -31,12 +31,20 @@ def main():
     rows = run_scenario(graph, args.topology, args.source, args.target, args.failure, args.seed)
 
     print(f"topologia: {args.topology}  ({args.source} -> {args.target})")
-    print(f"awaria:    {args.failure} {rows[0]['failed_element'] or '(brak elementu do uszkodzenia)'}")
+    sources = {"common": "wspólna część tras", "aco": "trasa ACO", "dijkstra": "trasa Dijkstry"}
+    failed = rows[0]["failed_element"]
+    print(f"awaria:    {args.failure} "
+          + (f"{failed} ({sources[rows[0]['failure_source']]})" if failed else "(brak elementu do uszkodzenia)"))
     for row in rows:
         print(f"\n{row['algorithm']} / {row['phase']}")
         print(f"  trasa:          {' -> '.join(row['path']) if row['path'] else 'brak'}")
         print(f"  koszt:          {format_value(row['cost'], ' ms')}")
         print(f"  czas:           {format_value(row['time_ms'], ' ms')}")
+        if row["algorithm"] == "aco":
+            print(f"  ustabilizowana: iteracja {row['stable_iteration'] if row['stable_iteration'] is not None else 'brak'}"
+                  f" (cały budżet: {format_value(row['total_time_ms'], ' ms')})")
+            print(f"  pierwsza trasa: {format_value(row['first_route_time_ms'], ' ms')}")
+            print(f"  do 5% od opt.:  {format_value(row['adaptation_time_ms'], ' ms')}")
         print(f"  cost_ratio:     {format_value(row['cost_ratio'])}")
         print(f"  disconnected:   {row['disconnected']}")
         if row["route_survived"] is not None:

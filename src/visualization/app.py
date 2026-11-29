@@ -49,6 +49,7 @@ BUTTON = (244, 244, 245)
 BUTTON_HOVER = (228, 228, 231)
 
 PHASE_NAMES = {"before": "przed awarią", "after": "po awarii"}
+FAILURE_SOURCES = {"common": "na obu trasach", "aco": "na trasie ACO", "dijkstra": "na trasie Dijkstry"}
 
 
 class Fonts:
@@ -557,7 +558,7 @@ class Renderer:
             else:
                 rows.append((f"Dijkstra, {name}", self.values(None, None, None, step, None)))
             rows.append((f"ACO, {name}", self.values(frame.best_path, frame.best_cost, optimal,
-                                                     frame.iteration, f"{frame.time_ms:.1f}")))
+                                                     frame.iteration, f"{frame.time_ms:.1f}" if frame.best_path is not None else None)))
         return rows
 
     @staticmethod
@@ -598,7 +599,7 @@ class Renderer:
     def note(self, tick):
         sim = self.sim
         if sim.failed_element is None:
-            return "Na trasie Dijkstry nie ma elementu do uszkodzenia, scenariusz bez awarii."
+            return "Na trasach nie ma elementu do uszkodzenia, scenariusz bez awarii."
         if tick.phase != "after":
             return "Kroki: Dijkstra = węzły zdjęte z kolejki, ACO = iteracje (wszystkie mrówki)."
         if sim.dijkstra_after.path is None:
@@ -629,6 +630,8 @@ class Renderer:
             failure = "łącze {}–{}".format(*sim.failed_element)
         else:
             failure = f"węzeł {sim.failed_element}"
+        if sim.failed_element is not None:
+            failure += f" ({FAILURE_SOURCES[sim.failure_source]})"
         info = (f"{self.topology}   z {self.label(sim.source)} ({sim.source}) do {self.label(sim.target)} "
                 f"({sim.target})   awaria: {failure}")
         text(surface, self.fonts.small, info, (MARGIN, FOOTER_Y), MUTED)

@@ -3,8 +3,8 @@
 - Dijkstra: jeden krok = zdjęcie jednego węzła z kolejki i sprawdzenie jego łączy. Ślad liczy
   dijkstra_trace(), czyli kopia src/algorithms/dijkstra/dijkstra.py zapisująca stan po każdym kroku.
   Trasa, koszt i czas w tabeli pochodzą z oryginalnej dijkstra().
-- ACO: jeden krok = jedna iteracja (find_route(..., num_iterations=1)). Feromony i generator losowy
-  zostają w obiekcie, więc wynik jest taki sam jak w src/simulation.py: run_scenario().
+- ACO: jeden krok = jedna iteracja (find_route(..., num_iterations=1)). Feromony i numer iteracji
+  zostają w obiekcie StableAntColony, więc wynik jest taki sam jak w src/simulation.py: run_scenario().
 - Oś czasu (ticks): w każdej fazie oba algorytmy robią po jednym kroku na tick. Ten, który skończy
   wcześniej, stoi na swoim ostatnim kroku. Krok 0 / iteracja 0 to stan początkowy fazy (Dijkstra:
   w kolejce tylko źródło; ACO: feromony przed wyjściem mrówek).
@@ -15,10 +15,9 @@ from dataclasses import dataclass
 
 import networkx as nx
 
-from src.algorithms.aco.aco import AntColonyRouteFinder
 from src.algorithms.dijkstra.dijkstra import dijkstra
 from src.metrics import adaptation_iteration
-from src.simulation import apply_failure, choose_failed_element
+from src.simulation import StableAntColony, apply_failure, choose_failed_element
 
 ACO_DEFAULTS = {"alpha": 1.0, "beta": 2.0, "rho": 0.1, "q": 100.0}
 
@@ -48,7 +47,7 @@ class Frame:
     pheromones: dict           # frozenset({u, v}) -> feromon na łączu
     best_path: list | None     # najlepsza dotąd trasa ACO w tej fazie
     best_cost: float | None
-    time_ms: float             # łączny czas ACO w tej fazie do tej iteracji
+    time_ms: float             # czas ACO w tej fazie do ostatniej jak dotąd zmiany najlepszej trasy
     route_survived: bool = False
 
 
@@ -66,6 +65,7 @@ class Simulation:
     target: str
     failure_kind: str
     failed_element: object
+    failure_source: str | None # "common", "aco" albo "dijkstra", patrz choose_failed_element()
     failed_graph: object
     dijkstra_before: DijkstraTrace
     dijkstra_after: DijkstraTrace | None
@@ -139,15 +139,15 @@ def pheromone_snapshot(aco):
 
 def run_phase(aco, phase, source, target, num_ants, num_iterations, first_step, initial_pheromones):
     frames = [Frame(phase, 0, initial_pheromones, None, None, 0.0)]
-    best_path, best_cost, total_time = None, math.inf, 0.0
+    best_path, best_cost, total_time, stable_time = None, math.inf, 0.0, 0.0
     for i in range(num_iterations):
         step = first_step if i == 0 else aco.find_route
         result = step(source, target, num_ants=num_ants, num_iterations=1)
         total_time += result.time
         if result.path is not None and result.cost < best_cost:
-            best_path, best_cost = result.path, result.cost
+            best_path, best_cost, stable_time = result.path, result.cost, total_time
         frames.append(Frame(phase, i + 1, pheromone_snapshot(aco), best_path,
-                            None if best_path is None else best_cost, total_time))
+                            None if best_path is None else best_cost, stable_time))
     return frames
 
 
@@ -165,13 +165,14 @@ def simulate(graph, source, target, failure_kind, seed, aco_params=None,
              num_ants=20, num_iterations=50, reroute_ants=10, reroute_iterations=10):
     params = {**ACO_DEFAULTS, **(aco_params or {})}
     dijkstra_before = dijkstra_trace(graph, source, target)
-    aco = AntColonyRouteFinder(graph, seed=seed, **params)
+    aco = StableAntColony(graph, seed=seed, **params)
     before = run_phase(aco, "before", source, target, num_ants, num_iterations, aco.find_route,
                        pheromone_snapshot(aco))
     phases = [("before", dijkstra_before, before)]
     frames = list(before)
 
-    failed_element = choose_failed_element(dijkstra_before.path, failure_kind, seed)
+    failed_element, failure_source = choose_failed_element(dijkstra_before.path, before[-1].best_path,
+                                                           failure_kind, seed)
     failed_graph = None
     dijkstra_after = None
     if failed_element is not None:
@@ -192,10 +193,11 @@ def simulate(graph, source, target, failure_kind, seed, aco_params=None,
             for frame in after[1:]:
                 if frame.best_cost is None or surviving_cost < frame.best_cost:
                     frame.best_path, frame.best_cost = old_path, surviving_cost
-                    frame.route_survived = True
+                    frame.time_ms, frame.route_survived = 0.0, True
         phases.append(("after", dijkstra_after, after))
         frames += after
 
-    return Simulation(graph, source, target, failure_kind, failed_element, failed_graph,
+    return Simulation(graph, source, target, failure_kind, failed_element, failure_source,
+                      failed_graph,
                       dijkstra_before, dijkstra_after, frames, build_ticks(phases), params,
                       num_ants, num_iterations, reroute_ants, reroute_iterations)

@@ -62,6 +62,14 @@ def test_best_cost_never_increases_within_phase(topology, source, target, failur
         assert costs == sorted(costs, reverse=True)
 
 
+@pytest.mark.parametrize("topology, source, target, failure_kind", SCENARIOS)
+def test_aco_time_grows_only_when_route_changes(topology, source, target, failure_kind):
+    sim = simulate(load_topology(topology), source, target, failure_kind, seed=0)
+    for frames in (sim.frames_before(), sim.frames_after()):
+        for previous, current in zip(frames, frames[1:]):
+            assert (current.time_ms > previous.time_ms) == (current.best_path != previous.best_path)
+
+
 def test_initial_frame_has_only_starting_pheromone():
     graph = load_topology("Geant2010")
     sim = simulate(graph, "0", "20", "edge", seed=0)

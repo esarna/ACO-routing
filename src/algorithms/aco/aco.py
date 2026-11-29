@@ -78,7 +78,8 @@ class AntColonyRouteFinder:
             history.append({
                 'iteration': iteration,
                 'best_cost': best_cost if best_cost != float('inf') else None,
-                'best_path': best_path
+                'best_path': best_path,
+                'time_ms': (time.perf_counter() - start_time) * 1000  # od startu do końca tej iteracji
             })
 
         execution_time = (time.perf_counter() - start_time) * 1000  # ms, jak w dijkstra()
@@ -145,6 +146,7 @@ class AntColonyRouteFinder:
         rerouting - aktualizuje sieć po przykładowo awarii
         i pozwala mrówkom szybko przystosować się do nowych warunków z zachowaniem dotychczasowej pamięci, czyli feromonów.
         """
+        setup_start = time.perf_counter()
         self.graph = new_graph
 
         for u, v in list(self.pheromones):
@@ -157,5 +159,10 @@ class AntColonyRouteFinder:
                 weight = self.graph[u][v].get('weight', 1.0)
                 self._set_pheromone(u, v, 1.0 / (weight * max(len(current_edges), 1)))
 
+        # usuwanie feromonów z uszkodzonych łączy to też część reakcji na awarię, więc wlicza się do czasu
+        setup_ms = (time.perf_counter() - setup_start) * 1000
         result = self.find_route(start, target, num_ants=num_ants, num_iterations=num_iterations)
+        result.time += setup_ms
+        for entry in result.history:
+            entry['time_ms'] += setup_ms
         return result
