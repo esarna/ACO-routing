@@ -14,10 +14,11 @@ Sprawdzamy koszt znalezionych tras, czas obliczeń i reakcję na awarię łącza
 | Eksperymenty bazowe dla ACO (ten sam format co Dijkstra) | `src/experiments/aco_baseline.py` |
 | Algorytm ACO | `src/algorithms/aco/aco.py` |
 | Eksperyment ACO po awarii: z feromonami vs od zera (warm vs cold) | `src/experiments/aco_memory.py` |
-| Eksperymenty parametrów ACO | do zrobienia |
+| Eksperymenty parametrów ACO (jeden parametr naraz) | `src/experiments/aco_parameters.py` |
+| Strojenie ACO: siatka parametrów i walidacja na nowych parach | `src/experiments/aco_tuning.py` |
+| Uruchamianie eksperymentów, wykresy i raport | `run_experiments.py`, `src/experiments/analysis.py` |
 | Symulator awarii łącza lub węzła (Dijkstra i ACO przed i po awarii) | `src/simulation.py`, `run_simulation.py` |
 | Wizualizacja scenariusza awarii (Dijkstra i ACO obok siebie, pygame) | `src/visualization/`, `run_visualization.py` |
-| Porównanie zbiorcze i wykresy do sprawozdania | do zrobienia |
 
 ## Uruchomienie
 
@@ -141,12 +142,26 @@ szybciej) i suwak, który można kliknąć albo przeciągnąć. Czerwona kreska 
 
 ### Eksperymenty
 
-Wyniki zapisują się do `results/`:
+Wszystko naraz uruchamia `run_experiments.py`. Wyniki zapisują się do `results/`, a wykresy i raport
+do `results/analysis/`:
+
+```bash
+python run_experiments.py                          # wszystkie eksperymenty i analiza
+python run_experiments.py --skip-existing          # tylko brakujące wyniki, potem analiza
+python run_experiments.py --only tuning analysis   # wybrane kroki (lista: --help)
+python run_experiments.py --quick                  # szybka próba strojenia, zapis do results/quick/
+```
+
+`--skip-existing` sprawdza tylko, czy pliki istnieją. Po zmianie kodu algorytmu trzeba uruchomić
+eksperymenty bez tej opcji. Każdy krok można też uruchomić osobno:
 
 ```bash
 python -m src.experiments.dijkstra_baseline   # trasy bazowe + awaria łącza, CSV dla każdej topologii
 python -m src.experiments.aco_baseline        # to samo dla ACO (10 seedów na parę), ok. 2 min
 python -m src.experiments.aco_memory          # ACO po awarii: warm vs cold, ok. 1 min
+python -m src.experiments.aco_parameters      # jeden parametr naraz
+python -m src.experiments.aco_tuning          # siatka, walidacja i czas (wiele procesów)
+python -m src.experiments.analysis            # wykresy i raport z gotowych wyników
 ```
 
 ### Testy
@@ -175,6 +190,7 @@ run_dijkstra.py             jedna trasa Dijkstrą (wywołuje src/algorithms/dijk
 run_aco.py                  jedna trasa ACO (wywołuje src/algorithms/aco/__main__.py)
 run_simulation.py           jeden scenariusz awarii: Dijkstra i ACO przed i po awarii
 run_visualization.py        ten sam scenariusz w oknie pygame
+run_experiments.py          uruchamia eksperymenty po kolei, a na końcu analizę
 
 data/raw/                   topologie z Topology Zoo (.graphml)
 data/survey.csv             statystyki wszystkich topologii (wynik src/structures_and_data/survey.py)
@@ -192,6 +208,9 @@ src/experiments/
     dijkstra_baseline.py    Dijkstra: trasy bazowe i awaria łącza na trasie
     aco_baseline.py         ACO: trasy bazowe i ta sama awaria łącza co u Dijkstry
     aco_memory.py           ACO po awarii: z zachowanymi feromonami (warm) vs od zera (cold)
+    aco_parameters.py       ACO po awarii: zmiana jednego parametru naraz
+    aco_tuning.py           siatka alpha × beta × rho × Q, walidacja na nowych parach, pomiar czasu
+    analysis.py             wykresy PNG i raport.md z plików CSV
 src/visualization/
     frames.py               przebieg scenariusza rozpisany na kroki (ślad Dijkstry, iteracje ACO, oś czasu)
     app.py                  okno pygame: dwa panele z legendą, wykres zbieżności, tabela, pasek odtwarzania
@@ -205,6 +224,7 @@ tests/test_topology.py      testy topologii i modelu opóźnień
 tests/test_simulation.py    testy integracyjne symulatora (awaria łącza i węzła)
 tests/test_visualization.py zgodność klatek z symulatorem, rysowanie bez okna
 tests/test_aco_baseline.py  wyniki ACO w formacie Dijkstry
+tests/test_aco_tuning.py    siatka, podział par, miary i przedziały ufności
 tests/algorithms/dijkstra/  testy Dijkstry
 tests/algorithms/aco/       testy ACO
 ```
@@ -304,3 +324,23 @@ z zachowanymi feromonami. Zapisuje:
 `src/experiments/aco_memory.py` dla każdej topologii bierze 10 par i seedy 0–9, uszkadza łącze lub
 węzeł na trasie ACO i porównuje ACO z zachowanymi feromonami (warm) z ACO od zera (cold) przy tym
 samym budżecie. Zapisuje `results/aco_memory_{raw,counts,variants,pairs}_<topologia>.csv`.
+
+`src/experiments/aco_parameters.py` bierze 20 par i seedy 0–9, uszkadza element trasy Dijkstry i zmienia
+po jednym parametrze względem konfiguracji bazowej (9 konfiguracji, 100 iteracji po awarii). Zapisuje
+`results/aco_parameters_{scenarios,counts,raw,summary,vs_baseline}_<topologia>.csv`.
+
+`src/experiments/aco_tuning.py` szuka dobrych parametrów ACO w trzech krokach:
+
+1. **Siatka** kombinacji `alpha`, `beta`, `rho` i `Q` na 20 parach (te same co w `aco_parameters.py`),
+   3 seedy. Próbą kontrolną jest `alpha=0`, czyli mrówki bez feromonu.
+2. **Walidacja** na 30 innych parach i 10 seedach: konfiguracja bazowa, `alpha=0.5`, najlepsza z feromonem
+   i najlepsza bez feromonu, po awarii w wariancie warm i cold (10 mrówek × 50 iteracji).
+   Pary są nowe, ale sieci te same, więc wynik nie mówi nic o innych topologiach.
+3. **Czas** mierzony osobno w jednym procesie, bo równoległe procesy zakłócają pomiar.
+
+Główna miara to `within_5`: odsetek wszystkich przebiegów z trasą najwyżej 5% droższą od optimum, przy czym
+brak trasy to porażka. Mediana `cost_ratio` pomija przebiegi bez trasy. Zapisuje
+`results/aco_tuning_{grid,ranking,validation,time}.csv`.
+
+`src/experiments/analysis.py` czyta gotowe pliki CSV i tworzy `results/analysis/raport.md` oraz wykresy PNG.
+Przedziały 95% to bootstrap po parach źródło–cel, bo przebiegi tej samej pary są od siebie zależne.

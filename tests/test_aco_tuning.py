@@ -1,0 +1,96 @@
+import math
+
+import pandas as pd
+import pytest
+
+from src.config import TOPOLOGIES
+from src.experiments.aco_parameters import BASELINE as OFAT_BASELINE
+from src.experiments.aco_parameters import build_scenarios, run_configuration
+from src.experiments.aco_tuning import (BASELINE, GRID, PARAMS, config_name, grid_configurations, rank_configurations,
+                                        result_fields, run_task, select_configurations, split_pairs, summarize)
+from src.experiments.analysis import bootstrap_mean, paired_difference
+from src.structures_and_data.pairs import sample_pairs
+from src.structures_and_data.result import RouteResult
+from src.structures_and_data.topology import load_topology
+
+
+@pytest.mark.parametrize("topology", TOPOLOGIES)
+def test_validation_pairs_are_new_also_when_reversed(topology):
+    graph = load_topology(topology)
+    tuning, validation = split_pairs(graph, 20, 30)
+    assert tuning == sample_pairs(graph, 20, seed=0)
+    assert len(validation) == 30
+    assert not {frozenset(p) for p in tuning} & {frozenset(p) for p in validation}
+
+
+def test_grid_has_unique_configurations_with_baseline_and_controls():
+    configs = grid_configurations(GRID)
+    names = [config_name(config) for config in configs]
+    assert len(names) == len(set(names))
+    assert BASELINE in configs
+    assert [c["beta"] for c in configs if c["alpha"] == 0] == GRID["beta"]
+
+
+def test_missing_route_counts_as_failure():
+    history = [{"iteration": 0, "best_cost": None, "best_path": None}]
+    fields = result_fields(RouteResult(None, math.inf, 1.0, history), optimal_cost=10.0)
+    assert fields["within_5"] is False and fields["optimal"] is False and fields["found"] is False
+    assert fields["within_5_at_1"] is False
+
+
+def run_small(with_cold):
+    graph = load_topology("Geant2010")
+    pairs = sample_pairs(graph, 3, seed=0)
+    scenarios, _ = build_scenarios(graph, "Geant2010", 3, pairs=pairs)
+    source, target = scenarios[0]["source"], scenarios[0]["target"]
+    own = [s for s in scenarios if (s["source"], s["target"]) == (source, target)]
+    rows = run_task(("Geant2010", source, target, own, BASELINE, [0, 1], with_cold))
+    return graph, own, rows
+
+
+def test_task_runs_every_phase_and_is_repeatable():
+    _, scenarios, rows = run_small(with_cold=True)
+    phases = [row["phase"] for row in rows]
+    assert phases.count("before") == 2
+    assert phases.count("after_warm") == phases.count("after_cold") == 2 * len(scenarios)
+    assert rows == run_small(with_cold=True)[2]
+
+
+def test_warm_reroute_matches_aco_parameters():
+    """Trening raz na parę i kopiowanie feromonów daje to samo co osobny trening dla każdej awarii."""
+    graph, scenarios, rows = run_small(with_cold=False)
+    for scenario in scenarios:
+        for seed in (0, 1):
+            expected = run_configuration(graph, scenario, OFAT_BASELINE, seed)
+            row = next(r for r in rows if r["phase"] == "after_warm" and r["seed"] == seed
+                       and r["failure_kind"] == scenario["failure_kind"])
+            # aco_parameters liczy 100 iteracji po awarii, strojenie 50, więc porównujemy wspólne punkty
+            for checkpoint in (10, 20, 50):
+                ratio = expected[f"cost_ratio_at_{checkpoint}"]
+                assert row[f"within_5_at_{checkpoint}"] == (ratio is not None and ratio <= 1.05)
+
+
+def test_selection_keeps_aco_and_control_separate():
+    configs = [BASELINE, {**BASELINE, "q": 0.01}, {**BASELINE, "alpha": 0.0}]
+    scores = [0.2, 0.6, 0.9]
+    raw = pd.DataFrame([
+        {"topology": "Ans", "phase": phase, "config": config_name(config), **config, "found": True,
+         "within_5": score, "optimal": score, "cost_ratio": 1.0}
+        for config, score in zip(configs, scores) for phase in ("before", "after_warm")])
+    selected = select_configurations(rank_configurations(summarize(raw)))
+    assert selected["nastrojone ACO"] == {name: configs[1][name] for name in PARAMS}
+    assert selected["bez feromonu"]["alpha"] == 0
+
+
+def test_bootstrap_resamples_pairs_and_ignores_direction():
+    # dwie pary (jedna zapisana w obu kierunkach), w każdej identyczne wyniki
+    frame = pd.DataFrame({"source": ["1", "2", "3", "3"], "target": ["2", "1", "4", "4"], "ok": [1, 1, 0, 0]})
+    mean, low, high = bootstrap_mean(frame, "ok")
+    assert (mean, low, high) == (0.5, 0.0, 1.0)
+
+
+def test_paired_difference_uses_matching_runs():
+    keys = ["source", "target", "seed"]
+    left = pd.DataFrame({"source": "1", "target": "2", "seed": [0, 1], "within_5": [True, True]})
+    right = pd.DataFrame({"source": "1", "target": "2", "seed": [1, 0], "within_5": [True, False]})
+    assert paired_difference(left, right, keys)[0] == 0.5

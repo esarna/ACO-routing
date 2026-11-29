@@ -47,12 +47,14 @@ def scenario_id(source, target, failure_kind, failed_element):
     return f"{source}->{target}|{failure_kind}:{element}"
 
 
-def build_scenarios(graph, topology, n_pairs, failure_kinds=("edge", "node")):
+def build_scenarios(graph, topology, n_pairs, failure_kinds=("edge", "node"), pairs=None):
+    if pairs is None:
+        pairs = sample_pairs(graph, n_pairs, seed=0)
     scenarios = []
     counts = {kind: {"topology": topology, "failure_kind": kind, "attempted": 0,
                      "no_failure_element": 0, "disconnected": 0, "kept": 0}
               for kind in failure_kinds}
-    for pair_index, (source, target) in enumerate(sample_pairs(graph, n_pairs, seed=0)):
+    for pair_index, (source, target) in enumerate(pairs):
         dijkstra_before = dijkstra(graph, source, target)
         failure_seed = FAILURE_SEED + pair_index
         for failure_kind in failure_kinds:

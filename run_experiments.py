@@ -1,0 +1,70 @@
+"""Uruchamia eksperymenty po kolei, a na końcu analizę (wykresy i raport w results/analysis/).
+
+    python run_experiments.py                       # wszystko
+    python run_experiments.py --skip-existing       # tylko to, czego brakuje w results/, potem analiza
+    python run_experiments.py --only tuning analysis
+    python run_experiments.py --quick               # szybka próba strojenia, zapis do results/quick/
+"""
+import argparse
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from src.config import TOPOLOGIES
+
+# nazwa -> (moduł, pliki wynikowe, opis); {} to nazwa topologii
+EXPERIMENTS = {
+    "dijkstra": ("dijkstra_baseline", ["dijkstra_{}.csv", "dijkstra_failures_{}.csv"],
+                 "Dijkstra: trasy i awarie łącza"),
+    "aco": ("aco_baseline", ["aco_{}.csv", "aco_failures_{}.csv"], "ACO bazowe na tych samych parach"),
+    "memory": ("aco_memory", ["aco_memory_raw_{}.csv"], "warm i cold po awarii"),
+    "parameters": ("aco_parameters", ["aco_parameters_raw_{}.csv"], "zmiana jednego parametru naraz"),
+    "tuning": ("aco_tuning", [f"aco_tuning_{name}.csv" for name in ("grid", "ranking", "validation", "time")],
+               "siatka parametrów, walidacja na nowych parach, czas"),
+    "analysis": ("analysis", [], "wykresy i raport"),
+}
+
+
+def is_done(patterns):
+    files = {pattern.format(topology) for pattern in patterns for topology in TOPOLOGIES}
+    return bool(files) and all((Path("results") / name).exists() for name in files)
+
+
+def run_module(module, *args):
+    start = time.perf_counter()
+    print(f"\n=== {module} {' '.join(args)}", flush=True)
+    subprocess.run([sys.executable, "-m", f"src.experiments.{module}", *args], check=True)
+    print(f"=== {module}: {(time.perf_counter() - start) / 60:.1f} min", flush=True)
+
+
+def main():
+    steps = "\n".join(f"  {name:<11} {description}" for name, (_, _, description) in EXPERIMENTS.items())
+    parser = argparse.ArgumentParser(description="Uruchamia eksperymenty i analizę", epilog=f"kroki:\n{steps}",
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--only", nargs="+", choices=EXPERIMENTS, metavar="KROK", help="tylko wybrane kroki")
+    parser.add_argument("--skip-existing", action="store_true",
+                        help="pomija kroki, których wszystkie pliki już są (nie sprawdza, czy kod się zmienił)")
+    parser.add_argument("--quick", action="store_true", help="tylko szybka próba strojenia z analizą")
+    parser.add_argument("--workers", type=int, help="liczba procesów w kroku tuning")
+    args = parser.parse_args()
+    if args.quick and (args.only or args.skip_existing):
+        parser.error("--quick nie łączy się z --only ani --skip-existing")
+
+    workers = ["--workers", str(args.workers)] if args.workers else []
+    if args.quick:
+        run_module("aco_tuning", "--quick", *workers)
+        run_module("analysis", "--results", "results/quick")
+        return
+
+    for name, (module, patterns, _) in EXPERIMENTS.items():
+        if args.only and name not in args.only:
+            continue
+        if args.skip_existing and is_done(patterns):
+            print(f"Pomijam {name}: wyniki już są w results/")
+            continue
+        run_module(module, *(workers if name == "tuning" else []))
+
+
+if __name__ == "__main__":
+    main()

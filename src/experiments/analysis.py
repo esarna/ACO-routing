@@ -1,0 +1,441 @@
+"""Analiza wyników eksperymentów: wykresy PNG i raport z tabelami.
+
+    python -m src.experiments.analysis                          # results/ -> results/analysis/
+    python -m src.experiments.analysis --results results/quick
+
+Niczego nie liczy od nowa, tylko czyta pliki CSV. Jeśli danego eksperymentu brakuje, pomija jego część.
+
+within_5 to odsetek wszystkich przebiegów z trasą najwyżej 5% droższą od optimum (brak trasy = porażka).
+Przedziały w nawiasach to 95% bootstrap po parach źródło-cel: seedy i awarie tej samej pary są zależne,
+więc losujemy całe pary, a nie pojedyncze przebiegi.
+"""
+import argparse
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.ticker import PercentFormatter
+
+from src.config import TOPOLOGIES
+from src.metrics import OPTIMAL_RATIO
+
+WITHIN = 1.05
+BLUE, ORANGE, AQUA, VIOLET, GRAY = "#257de0", "#f47230", "#00b894", "#6a4ce2", "#8a8a8a"
+INK, MUTED, GRID = "#191919", "#666666", "#e4e4e7"
+SEQUENTIAL = LinearSegmentedColormap.from_list("blues", ["#eef5fd", "#257de0", "#0b3d78"])
+TOPOLOGY_COLORS = dict(zip(TOPOLOGIES, (BLUE, ORANGE, AQUA)))
+ROLE_COLORS = {"bazowa": GRAY, "alpha=0.5 (OFAT)": BLUE, "nastrojone ACO": ORANGE, "bez feromonu": AQUA}
+ROLES = list(ROLE_COLORS)
+PHASES = {"before": "przed awarią", "after_warm": "po awarii, warm", "after_cold": "po awarii, cold"}
+FAILURES = {"edge": "łącze", "node": "węzeł"}
+CLUSTER = ["source", "target"]
+
+plt.rcParams.update({
+    "figure.dpi": 100, "savefig.dpi": 160, "font.size": 10, "axes.titlesize": 11,
+    "text.color": INK, "axes.labelcolor": MUTED, "xtick.color": MUTED, "ytick.color": MUTED,
+    "axes.edgecolor": GRID, "axes.spines.top": False, "axes.spines.right": False,
+    "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.8, "axes.axisbelow": True,
+    "legend.frameon": False, "lines.linewidth": 2,
+})
+
+
+# --- dane i statystyka -----------------------------------------------------------------------------
+
+def bootstrap_mean(frame, column, n_boot=2000, seed=0):
+    """Średnia i 95% przedział, losowanie całych par (kierunek pary nie ma znaczenia)."""
+    pairs = frame[CLUSTER].astype(str).itertuples(index=False, name=None)
+    key = np.array(["-".join(sorted(pair)) for pair in pairs])
+    grouped = frame[column].astype(float).groupby(key).agg(["sum", "size"])
+    sums, sizes = grouped["sum"].to_numpy(), grouped["size"].to_numpy()
+    picks = np.random.default_rng(seed).integers(0, len(sums), size=(n_boot, len(sums)))
+    means = sums[picks].sum(axis=1) / sizes[picks].sum(axis=1)
+    low, high = np.percentile(means, [2.5, 97.5])
+    return sums.sum() / sizes.sum(), low, high
+
+
+def paired_difference(left, right, keys, column="within_5"):
+    """Różnica left - right na tych samych przebiegach (średnia i przedział)."""
+    paired = left[[*keys, column]].merge(right[[*keys, column]], on=keys, suffixes=("_l", "_r"),
+                                         validate="one_to_one")
+    paired["difference"] = paired[f"{column}_l"].astype(float) - paired[f"{column}_r"].astype(float)
+    return bootstrap_mean(paired, "difference")
+
+
+def pct(value):
+    return "–" if pd.isna(value) else f"{100 * value:.1f}%"
+
+
+def points(values):
+    mean, low, high = (100 * v for v in values)
+    return f"{mean:+.1f} p.p. [{low:+.1f}; {high:+.1f}]"
+
+
+def md_table(rows):
+    frame = pd.DataFrame(rows)
+    lines = ["| " + " | ".join(frame.columns) + " |", "|" + "---|" * len(frame.columns)]
+    lines += ["| " + " | ".join(str(v) for v in row) + " |" for row in frame.itertuples(index=False, name=None)]
+    return "\n".join(lines) + "\n"
+
+
+class Report:
+    def __init__(self, results, out):
+        self.results, self.out = results, out
+        self.lines = ["# Analiza eksperymentów ACO i Dijkstry\n", __doc__.split("\n\n")[-1].strip() + "\n"]
+        self.missing = []
+
+    def read(self, name):
+        """Jeden plik albo None (i wpis na listę braków)."""
+        path = self.results / name
+        if not path.exists():
+            self.missing.append(name)
+            return None
+        return pd.read_csv(path, dtype={"source": str, "target": str})
+
+    def read_all(self, pattern):
+        """Pliki wszystkich topologii złączone w jedną tabelę albo None, jeśli któregoś brakuje."""
+        frames = [self.read(pattern.format(topology)) for topology in TOPOLOGIES]
+        return None if any(frame is None for frame in frames) else pd.concat(frames, ignore_index=True)
+
+    def add(self, *blocks):
+        self.lines += blocks
+
+    def save(self, fig, name, caption):
+        fig.savefig(self.out / name, bbox_inches="tight", facecolor="white")
+        plt.close(fig)
+        self.add(f"![{caption}]({name})\n")
+        print(f"  {self.out / name}")
+
+
+def panels(n, width=4.3, height=3.6, **kwargs):
+    return plt.subplots(1, n, figsize=(width * n, height), layout="constrained", squeeze=False, **kwargs)
+
+
+def finish(fig, title):
+    fig.suptitle(title, x=0.01, ha="left", fontsize=13, fontweight="bold")
+
+
+def percent_axis(axis):
+    axis.set_major_formatter(PercentFormatter(1.0, decimals=0))
+
+
+# --- 1. konfiguracja bazowa ------------------------------------------------------------------------
+
+def baseline_section(report):
+    aco = report.read_all("aco_{}.csv")
+    failures = report.read_all("aco_failures_{}.csv")
+    dijkstra = report.read_all("dijkstra_{}.csv")
+    if aco is None or failures is None or dijkstra is None:
+        return
+    aco["within_5"] = aco["cost_ratio"] <= WITHIN
+    after = failures[~failures["disconnected"]].copy()
+    after["within_5"] = after["cost_ratio_vs_optimal"] <= WITHIN
+
+    rows = []
+    for topology in TOPOLOGIES:
+        b, a = aco[aco["topology"] == topology], after[after["topology"] == topology]
+        d = dijkstra[dijkstra["topology"] == topology]
+        rows.append({
+            "topologia": topology,
+            "znaleziona trasa": pct(b["found"].mean()),
+            "optimum": pct((b["cost_ratio"] <= OPTIMAL_RATIO).mean()),
+            "within_5": pct(b["within_5"].mean()),
+            "mediana kosztu / opt.": f"{b['cost_ratio'].median():.3f}",
+            "within_5 po awarii": pct(a["within_5"].mean()),
+            "awaria trafia w trasę ACO": pct(a["failure_hit_aco_route"].mean()),
+            "within_5 po trafieniu": pct(a.loc[a["failure_hit_aco_route"], "within_5"].mean()),
+            "czas ACO / Dijkstra": f"{b['time_ms'].median() / d['time_ms'].median():.0f}×",
+        })
+    report.add("## 1. ACO bazowe a Dijkstra\n", md_table(rows),
+               "Po awarii liczy się tu też stara trasa ACO, jeśli przetrwała i była tańsza. Wiersze po awarii "
+               "obejmują tylko przebiegi, w których ACO miało trasę przed awarią i cel jest osiągalny.\n")
+
+    fig, axes = panels(2, width=5.6, sharey=True)
+    for ax, frame, column, title in ((axes[0, 0], aco, "cost_ratio", "przed awarią"),
+                                     (axes[0, 1], after, "cost_ratio_vs_optimal", "po awarii łącza")):
+        for topology, color in TOPOLOGY_COLORS.items():
+            values = frame.loc[frame["topology"] == topology, column]
+            gaps = np.sort(100 * (values.dropna().to_numpy() - 1))
+            # dzielimy przez wszystkie przebiegi, więc brak trasy obniża krzywą
+            share = np.arange(1, len(gaps) + 1) / len(values)
+            ax.step(np.append(gaps, 1e6), np.append(share, share[-1]), where="post", color=color, label=topology)
+        ax.axvline(5, color=MUTED, linewidth=1, linestyle="--")
+        ax.text(6.5, 0.03, "5%", color=MUTED)
+        ax.set(xlim=(-1, 150), ylim=(0, 1.02), title=title, xlabel="o ile % trasa ACO jest droższa od optimum")
+    percent_axis(axes[0, 0].yaxis)
+    axes[0, 0].set_ylabel("odsetek przebiegów")
+    axes[0, 1].legend(loc="lower right")
+    finish(fig, "Jak daleko od optimum jest bazowe ACO")
+    report.save(fig, "01_odleglosc_od_optimum.png", "Dystrybuanta różnicy kosztu")
+
+    merged = aco.merge(dijkstra[["topology", *CLUSTER, "hops"]], on=["topology", *CLUSTER], suffixes=("", "_opt"))
+    edges, labels = [0, 2, 4, 6, 9, 99], ["1–2", "3–4", "5–6", "7–9", "10+"]
+    merged["bin"] = pd.cut(merged["hops_opt"], edges, labels=labels)
+    fig, axes = panels(len(TOPOLOGIES), sharey=True)
+    for ax, topology in zip(axes[0], TOPOLOGIES):
+        groups = [(label, g) for label, g in merged[merged["topology"] == topology].groupby("bin", observed=True)]
+        stats = [bootstrap_mean(g, "within_5") for _, g in groups]
+        mean, low, high = np.array(stats).T
+        ax.bar([label for label, _ in groups], mean, width=0.6, color=BLUE)
+        ax.errorbar(range(len(groups)), mean, yerr=[mean - low, high - mean], fmt="none", ecolor=INK, elinewidth=1)
+        for i, (_, g) in enumerate(groups):
+            ax.text(i, 0.015, f"{g[CLUSTER].drop_duplicates().shape[0]} par", ha="center", fontsize=8, color="white")
+        ax.set(title=topology, xlabel="liczba skoków trasy optymalnej", ylim=(0, 1.02))
+        ax.grid(axis="x", visible=False)
+    percent_axis(axes[0, 0].yaxis)
+    axes[0, 0].set_ylabel("within_5")
+    finish(fig, "Jakość bazowego ACO a długość trasy (przed awarią)")
+    report.save(fig, "02_jakosc_a_dlugosc_trasy.png", "within_5 a liczba skoków")
+
+
+# --- 2. warm vs cold -------------------------------------------------------------------------------
+
+def memory_section(report):
+    raw = report.read_all("aco_memory_raw_{}.csv")
+    if raw is None:
+        return
+    raw = raw[~raw["disconnected"]].rename(columns={"adaptation_success": "within_5"})
+    keys = ["topology", *CLUSTER, "seed", "failure_kind"]
+    rows, labels, data = [], [], []
+    for topology in TOPOLOGIES:
+        for kind, kind_name in FAILURES.items():
+            part = raw[(raw["topology"] == topology) & (raw["failure_kind"] == kind)]
+            warm, cold = (part[part["algorithm"] == f"aco_{name}"] for name in ("warm", "cold"))
+            labels.append(f"{topology}, {kind_name}")
+            data.append((warm, cold))
+            rows.append({
+                "topologia": topology, "awaria": kind_name,
+                "trasa warm / cold": f"{pct(warm['found'].mean())} / {pct(cold['found'].mean())}",
+                "warm − cold (trasa)": points(paired_difference(warm, cold, keys, "found")),
+                "within_5 warm / cold": f"{pct(warm['within_5'].mean())} / {pct(cold['within_5'].mean())}",
+                "warm − cold (within_5)": points(paired_difference(warm, cold, keys)),
+            })
+    report.add("## 2. Pamięć feromonów: warm i cold (parametry bazowe)\n", md_table(rows))
+
+    fig, axes = panels(2, width=5.6, sharey=True)
+    y = np.arange(len(labels))[::-1]
+    for ax, column, title in ((axes[0, 0], "found", "znaleziona trasa"), (axes[0, 1], "within_5", "within_5")):
+        warm = [w[column].mean() for w, _ in data]
+        cold = [c[column].mean() for _, c in data]
+        ax.hlines(y, warm, cold, color=GRID, linewidth=3)
+        ax.scatter(warm, y, s=60, color=ORANGE, label="warm (stare feromony)", zorder=3)
+        ax.scatter(cold, y, s=60, color=BLUE, label="cold (od zera)", zorder=3)
+        ax.set(xlim=(0, 1.02), title=title)
+        ax.set_yticks(y, labels)
+        percent_axis(ax.xaxis)
+    axes[0, 0].legend(loc="lower left")
+    finish(fig, "Czy stare feromony pomagają po awarii trasy ACO?")
+    report.save(fig, "03_warm_vs_cold.png", "Warm i cold")
+
+
+# --- 3. parametry pojedynczo -----------------------------------------------------------------------
+
+def parameters_section(report):
+    raw = report.read_all("aco_parameters_raw_{}.csv")
+    if raw is None:
+        return
+    raw = raw.rename(columns={"adaptation_success": "within_5"})
+    keys = ["scenario_id", *CLUSTER, "seed"]
+    configs = [c for c in raw["config"].unique() if c != "baseline"]
+    rows = []
+    fig, axes = panels(len(TOPOLOGIES), height=4.2, sharey=True, sharex=True)
+    y = np.arange(len(configs))[::-1]
+    for ax, topology in zip(axes[0], TOPOLOGIES):
+        part = raw[raw["topology"] == topology]
+        base = part[part["config"] == "baseline"]
+        stats = []
+        rows.append({"topologia": topology, "konfiguracja": "baseline", "trasa": pct(base["found"].mean()),
+                     "within_5": pct(base["within_5"].mean()), "różnica within_5": "–",
+                     "mediana czasu [ms]": f"{base['time_ms'].median():.0f}"})
+        for config in configs:
+            group = part[part["config"] == config]
+            stats.append(paired_difference(group, base, keys))
+            rows.append({"topologia": topology, "konfiguracja": config, "trasa": pct(group["found"].mean()),
+                         "within_5": pct(group["within_5"].mean()), "różnica within_5": points(stats[-1]),
+                         "mediana czasu [ms]": f"{group['time_ms'].median():.0f}"})
+        mean, low, high = 100 * np.array(stats).T
+        ax.axvline(0, color=MUTED, linewidth=1)
+        ax.errorbar(mean, y, xerr=[mean - low, high - mean], fmt="o", color=BLUE, markersize=7, elinewidth=1.5)
+        ax.set(title=f"{topology} (bazowo {pct(base['within_5'].mean())})", xlabel="zmiana within_5 [p.p.]")
+        ax.set_yticks(y, configs)
+    finish(fig, "Zmiana jednego parametru względem konfiguracji bazowej (po awarii)")
+    report.add("## 3. Zmiana jednego parametru naraz (po awarii)\n", md_table(rows))
+    report.save(fig, "04_parametry_pojedynczo.png", "Efekt pojedynczych parametrów")
+
+
+# --- 4. siatka -------------------------------------------------------------------------------------
+
+def heatmap(ax, frame, row, column):
+    table = frame.pivot_table(index=row, columns=column, values="within_5", aggfunc="mean").sort_index(ascending=False)
+    ax.imshow(table, cmap=SEQUENTIAL, vmin=0, vmax=1, aspect="auto")
+    ax.set_xticks(range(table.shape[1]), [f"{v:g}" for v in table.columns])
+    ax.set_yticks(range(table.shape[0]), [f"{v:g}" for v in table.index])
+    ax.set(xlabel=column, ylabel=row)
+    ax.grid(False)
+    for (i, j), value in np.ndenumerate(table.to_numpy()):
+        ax.text(j, i, f"{100 * value:.0f}%", ha="center", va="center", color="white" if value > 0.45 else INK)
+
+
+def grid_section(report):
+    summary = report.read("aco_tuning_grid.csv")
+    ranking = report.read("aco_tuning_ranking.csv")
+    if summary is None or ranking is None:
+        return
+    params = ["alpha", "beta", "rho", "q"]
+    used = summary[summary["phase"].isin(["before", "after_warm"])]
+    per_topology = used.groupby(["topology", "config", *params], as_index=False)[["within_5", "found_rate"]].mean()
+    report.add("## 4. Siatka parametrów (pary strojące)\n",
+               "Każda wartość to średnia z faz: przed awarią i po awarii (warm). `alpha=0` to mrówki bez "
+               "feromonu. Wyniki z siatki są zawyżone przez sam wybór najlepszych, uczciwa ocena jest w punkcie 5.\n")
+    top = ranking.head(10)
+    report.add("### Najlepsze konfiguracje\n", md_table([
+        {"miejsce": i + 1, "konfiguracja": r.config, "within_5": pct(r.within_5), "optimum": pct(r.optimal_rate),
+         "trasa": pct(r.found_rate)} for i, r in enumerate(top.itertuples())]))
+
+    rows = []
+    for topology in TOPOLOGIES:
+        part = per_topology[per_topology["topology"] == topology].sort_values("within_5", ascending=False)
+        aco, control = part[part["alpha"] > 0].iloc[0], part[part["alpha"] == 0].iloc[0]
+        rows.append({"topologia": topology, "najlepsze z feromonem": aco["config"], "within_5": pct(aco["within_5"]),
+                     "najlepsze bez feromonu": f"beta={control['beta']:g}", "within_5 ": pct(control["within_5"])})
+    report.add("### Najlepsza konfiguracja w każdej topologii\n", md_table(rows))
+
+    with_pheromone = per_topology[per_topology["alpha"] > 0]
+    rows = []
+    for param in params:
+        for value, group in with_pheromone.groupby(param):
+            row = {"parametr": param, "wartość": f"{value:g}"}
+            row.update({t: pct(group.loc[group["topology"] == t, "within_5"].mean()) for t in TOPOLOGIES})
+            rows.append(row)
+    report.add("### Średni wpływ każdego parametru (uśredniony po pozostałych, alpha > 0)\n", md_table(rows))
+
+    pairs = [("alpha", "q"), ("alpha", "beta"), ("q", "rho")]
+    fig, axes = plt.subplots(len(pairs), len(TOPOLOGIES), figsize=(12, 9.6), layout="constrained")
+    for line, (row, column) in zip(axes, pairs):
+        for ax, topology in zip(line, TOPOLOGIES):
+            heatmap(ax, with_pheromone[with_pheromone["topology"] == topology], row, column)
+            ax.set_title(topology)
+    finish(fig, "within_5 dla par parametrów (średnia po pozostałych, alpha > 0)")
+    report.save(fig, "05_siatka_interakcje.png", "Interakcje parametrów")
+
+
+# --- 5. walidacja ----------------------------------------------------------------------------------
+
+def validation_section(report):
+    raw = report.read("aco_tuning_validation.csv")
+    if raw is None:
+        return
+    keys = [*CLUSTER, "seed", "failure_kind"]
+    configs = raw.drop_duplicates("role").set_index("role")["config"]
+    report.add("## 5. Walidacja na nowych parach\n",
+               md_table([{"rola": role, "konfiguracja": configs[role]} for role in ROLES]))
+
+    rows, differences, memory = [], [], []
+    fig, axes = panels(len(TOPOLOGIES), height=4.4, sharey=True)
+    offsets = dict(zip(PHASES, (0.22, 0.0, -0.22)))
+    phase_colors = dict(zip(PHASES, (AQUA, ORANGE, BLUE)))
+    y = {role: len(ROLES) - 1 - i for i, role in enumerate(ROLES)}
+    for ax, topology in zip(axes[0], TOPOLOGIES):
+        part = raw[raw["topology"] == topology]
+        groups = {key: group for key, group in part.groupby(["role", "phase"])}
+        for role in ROLES:
+            row = {"topologia": topology, "rola": role}
+            for phase, name in PHASES.items():
+                group = groups[role, phase]
+                mean, low, high = bootstrap_mean(group, "within_5")
+                row[name] = f"{pct(mean)} [{pct(low)}; {pct(high)}]"
+                ax.errorbar(mean, y[role] + offsets[phase], xerr=[[mean - low], [high - mean]], fmt="o",
+                            color=phase_colors[phase], markersize=7, elinewidth=1.5,
+                            label=name if role == ROLES[0] else None)
+            rows.append(row)
+            memory.append({"topologia": topology, "rola": role, "warm − cold": points(
+                paired_difference(groups[role, "after_warm"], groups[role, "after_cold"], keys))})
+        for phase in ("before", "after_warm"):
+            tuned = groups["nastrojone ACO", phase]
+            differences.append({
+                "topologia": topology, "faza": PHASES[phase],
+                "nastrojone − bazowa": points(paired_difference(tuned, groups["bazowa", phase], keys)),
+                "nastrojone − bez feromonu": points(paired_difference(tuned, groups["bez feromonu", phase], keys)),
+            })
+        ax.set(title=topology, xlabel="within_5", xlim=(0, 1.02))
+        ax.set_yticks(list(y.values()), list(y))
+        percent_axis(ax.xaxis)
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="outside lower center", ncols=3)
+    finish(fig, "Walidacja: within_5 z 95% przedziałem")
+    report.add("### within_5 i 95% przedział\n", md_table(rows))
+    report.add("### Różnice na tych samych przebiegach\n",
+               "Jeśli przedział zawiera 0, dane nie rozstrzygają, która konfiguracja jest lepsza.\n",
+               md_table(differences))
+    report.add("### Czy pamięć feromonów pomaga? (within_5 po awarii)\n", md_table(memory))
+    report.save(fig, "06_walidacja.png", "Walidacja konfiguracji")
+
+    checkpoints = sorted(int(c.rsplit("_", 1)[1]) for c in raw.columns if c.startswith("within_5_at_"))
+    fig, axes = plt.subplots(2, len(TOPOLOGIES), figsize=(12.9, 6.8), layout="constrained", sharex=True, sharey=True)
+    for line, phase in zip(axes, ("before", "after_warm")):
+        for ax, topology in zip(line, TOPOLOGIES):
+            part = raw[(raw["topology"] == topology) & (raw["phase"] == phase)]
+            for role, color in ROLE_COLORS.items():
+                group = part[part["role"] == role]
+                ax.plot(checkpoints, [group[f"within_5_at_{c}"].mean() for c in checkpoints], marker="o",
+                        markersize=5, color=color, label=role)
+            ax.set(title=f"{topology}, {PHASES[phase]}", xscale="log", ylim=(0, 1.02))
+            ax.set_xticks(checkpoints, [str(c) for c in checkpoints])
+            ax.minorticks_off()
+    for ax in axes[1]:
+        ax.set_xlabel("iteracja")
+    for ax in axes[:, 0]:
+        ax.set_ylabel("within_5")
+        percent_axis(ax.yaxis)
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="outside lower center", ncols=4)
+    finish(fig, "Zbieżność: jakość najlepszej dotąd trasy w kolejnych iteracjach")
+    report.save(fig, "07_zbieznosc.png", "Zbieżność")
+
+
+# --- 6. czas ---------------------------------------------------------------------------------------
+
+def time_section(report):
+    raw = report.read("aco_tuning_time.csv")
+    if raw is None:
+        return
+    roles = ["Dijkstra", *ROLES]
+    medians = raw.groupby(["topology", "role"])["time_ms"].median()
+    rows = []
+    fig, axes = panels(len(TOPOLOGIES), sharey=True, sharex=True)
+    for ax, topology in zip(axes[0], TOPOLOGIES):
+        reference = medians[topology, "Dijkstra"]
+        for i, role in enumerate(reversed(roles)):
+            value = medians[topology, role]
+            ax.scatter(value, i, s=60, color=VIOLET if role == "Dijkstra" else ROLE_COLORS[role], zorder=3)
+            ax.annotate(f"{value:.2g} ms", (value, i), xytext=(0, 8), textcoords="offset points", ha="center",
+                        fontsize=9)
+            rows.append({"topologia": topology, "algorytm": role, "mediana czasu [ms]": f"{value:.3g}",
+                         "względem Dijkstry": f"{value / reference:.0f}×"})
+        ax.set(title=topology, xscale="log", xlabel="mediana czasu [ms], skala log", ylim=(-0.5, len(roles) - 0.3))
+        ax.set_yticks(range(len(roles)), list(reversed(roles)))
+    axes[0, 0].set_xlim(medians.min() / 3, medians.max() * 3)
+    finish(fig, "Czas wyznaczenia jednej trasy (ACO: 20 mrówek × 50 iteracji)")
+    report.add("## 6. Czas obliczeń\n", md_table(rows))
+    report.save(fig, "08_czas.png", "Czas obliczeń")
+
+
+def analyze(results):
+    out = results / "analysis"
+    out.mkdir(parents=True, exist_ok=True)
+    report = Report(results, out)
+    for section in (baseline_section, memory_section, parameters_section, grid_section,
+                    validation_section, time_section):
+        section(report)
+    (out / "raport.md").write_text("\n".join(report.lines), encoding="utf-8")
+    print(f"  {out / 'raport.md'}")
+    if report.missing:
+        print("Pominięte, bo brakuje plików: " + ", ".join(report.missing))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Wykresy i raport z wyników eksperymentów")
+    parser.add_argument("--results", type=Path, default=Path("results"))
+    analyze(parser.parse_args().results)
