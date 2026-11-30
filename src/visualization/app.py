@@ -72,24 +72,40 @@ def pheromone_color(t):
 
 
 class PheromoneScale:
-    """Jedna liniowa skala kolorów dla całej symulacji: 1 = największy feromon w całym przebiegu.
+    """Jedna liniowa skala kolorów dla całej symulacji, liczona tylko ze śladów mrówek.
 
-    Łącze "bez feromonu" to takie, którego feromon nie przekracza dwukrotności wartości startowej z
-    AntColonyRouteFinder (1 / (waga * liczba łączy)), czyli żadna mrówka po nim nie przeszła albo ślad
-    dawno wyparował.
+    Ślad to feromon na łączu minus to, co zostało po parowaniu z jego wartości startowej. Bez tego przy
+    małym Q wartość startowa zasłania to, co zostawiły mrówki. 1 = najsilniejszy ślad w całym przebiegu.
+
+    Ślad widać, gdy ma co najmniej MIN_TRAIL tego, co zostawia jedna mrówka na trasie optymalnej
+    (Q / koszt). Próg rośnie razem z Q, więc słabe ślady widać tak samo dla każdego Q. Szare łącze to
+    takie, po którym mrówki nie doszły do celu albo ich ślad prawie wyparował.
     """
 
-    def __init__(self, graph, frames):
-        n_edges = max(graph.number_of_edges(), 1)
-        self.threshold = {frozenset((u, v)): 2 / (data.get("weight", 1.0) * n_edges)
-                          for u, v, data in graph.edges(data=True)}
-        self.high = max((tau for frame in frames for tau in frame.pheromones.values()), default=1.0)
+    MIN_TRAIL = 0.01
 
-    def has_pheromone(self, edge, tau):
-        return tau > self.threshold[edge]
+    def __init__(self, sim):
+        self.initial = sim.frames_before()[0].pheromones
+        self.kept = 1 - sim.aco_params["rho"]         # część feromonu, która zostaje po jednej iteracji
+        self.iterations_before = sim.num_iterations
+        one_ant = sim.aco_params["q"] / max(sim.dijkstra_before.cost, 1e-9)
+        self.threshold = self.MIN_TRAIL * one_ant
+        self.high = max((tau for frame in sim.frames for tau in self.trails(frame).values()), default=1.0)
 
-    def position(self, tau):
-        return min(1.0, tau / self.high)
+    def trails(self, frame):
+        """Widoczne ślady mrówek w danej klatce: łącze -> ilość feromonu zostawionego przez mrówki."""
+        iterations = frame.iteration + (self.iterations_before if frame.phase == "after" else 0)
+        remaining = self.kept ** iterations
+        trails = {}
+        for edge, tau in frame.pheromones.items():
+            trail = tau - self.initial[edge] * remaining
+            # druga część warunku odrzuca błędy zaokrągleń, gdy Q jest bliskie zera
+            if trail >= self.threshold and trail > 1e-9 * self.initial[edge]:
+                trails[edge] = trail
+        return trails
+
+    def position(self, trail):
+        return min(1.0, trail / self.high)
 
 
 def text(surface, font, value, pos, color=TEXT, anchor="topleft"):
@@ -307,7 +323,7 @@ class Renderer:
         self.table = pygame.Rect(2 * MARGIN + panel_width, BOTTOM_TOP, panel_width, BOTTOM_HEIGHT)
         self.controls = ControlBar(pygame.Rect(MARGIN, CONTROLS_TOP, WIDTH - 2 * MARGIN, CONTROLS_HEIGHT),
                                    self.fonts)
-        self.scale = PheromoneScale(sim.graph, sim.frames)
+        self.scale = PheromoneScale(sim)
         local = project(sim.graph, pygame.Rect(0, 0, panel_width, PANEL_HEIGHT - HEADER - LEGEND))
         self.pos_left = {n: (x + self.left.x, y + self.left.y + HEADER) for n, (x, y) in local.items()}
         self.pos_right = {n: (x + self.right.x, y + self.right.y + HEADER) for n, (x, y) in local.items()}
@@ -444,11 +460,9 @@ class Renderer:
         self.draw_base(surface, pos)
         if tick.phase == "after":
             self.draw_edges(surface, pos, path_edges(sim.frames_before()[-1].best_path), OLD_ROUTE, 6)
-        for edge, tau in sorted(frame.pheromones.items(), key=lambda item: item[1]):
-            if self.scale.has_pheromone(edge, tau):
-                u, v = tuple(edge)
-                color = pheromone_color(self.scale.position(tau))
-                pygame.draw.line(surface, color, pos[u], pos[v], PHEROMONE_WIDTH)
+        for edge, trail in sorted(self.scale.trails(frame).items(), key=lambda item: item[1]):
+            u, v = tuple(edge)
+            pygame.draw.line(surface, pheromone_color(self.scale.position(trail)), pos[u], pos[v], PHEROMONE_WIDTH)
         self.draw_edges(surface, pos, path_edges(frame.best_path), ROUTE, 3)
         if tick.phase == "after":
             self.draw_failure(surface, pos)

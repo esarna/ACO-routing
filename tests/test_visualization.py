@@ -133,3 +133,39 @@ def test_renderer_draws_every_tick(pygame_module):
     for index in range(len(sim.ticks)):
         player.seek(index)
         renderer.draw(surface, player)
+
+
+def test_trails_show_exactly_what_ants_left(pygame_module):
+    from src.visualization.app import PheromoneScale
+
+    graph = load_topology("Geant2010")
+    for q in (0.01, 100.0):
+        sim = simulate(graph, "8", "36", "edge", seed=0, aco_params={"alpha": 0.5, "beta": 0.5, "q": q})
+        scale = PheromoneScale(sim)
+        start, first = sim.frames_before()[:2]
+        assert scale.trails(start) == {}
+        # po 1. iteracji widać każde łącze najlepszej trasy, a ślad każdego łącza jest dodatni
+        trails = scale.trails(first)
+        assert {frozenset(edge) for edge in zip(first.best_path, first.best_path[1:])} <= set(trails)
+        assert all(0 < scale.position(trail) <= 1 for trail in trails.values())
+        for frame in sim.frames:
+            assert set(scale.trails(frame)) <= set(frame.pheromones)
+
+
+def test_first_iteration_trails_do_not_depend_on_q(pygame_module):
+    """Przed pierwszym śladem mrówki chodzą tak samo przy każdym Q, więc powinny być widoczne te same łącza."""
+    from src.visualization.app import PheromoneScale
+
+    visible = []
+    for q in (0.0001, 0.01, 100.0):
+        sim = simulate(load_topology("Geant2010"), "8", "36", "edge", seed=0, aco_params={"q": q})
+        visible.append(set(PheromoneScale(sim).trails(sim.frames_before()[1])))
+    assert visible[0] and visible[0] == visible[1] == visible[2]
+
+
+def test_no_trails_when_ants_leave_nothing(pygame_module):
+    from src.visualization.app import PheromoneScale
+
+    sim = simulate(load_topology("Ans"), "0", "10", "edge", seed=0, aco_params={"q": 0.0})
+    scale = PheromoneScale(sim)
+    assert all(scale.trails(frame) == {} for frame in sim.frames)

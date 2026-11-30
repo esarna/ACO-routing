@@ -84,10 +84,11 @@ ma własną legendę:
   w kolejce, łącza sprawdzane w danym kroku (fioletowe) i drzewo najkrótszych ścieżek. Po dojściu do
   celu pokazuje się trasa.
 - **ACO (prawo):** jeden krok to jedna iteracja, czyli przejście wszystkich mrówek. Kolor łącza oznacza
-  ilość feromonu: od turkusowego (mało) przez żółty do pomarańczowego (dużo). Skala jest liniowa i
-  wspólna dla całego przebiegu, więc widać narastanie i parowanie. Szare łącze nie ma feromonu (co
-  najwyżej dwukrotność wartości startowej, czyli żadna mrówka po nim nie przeszła albo ślad
-  wyparował). Niebieska linia to najlepsza dotąd trasa. W nagłówku są parametry: α, β, ρ, Q oraz
+  ilość feromonu zostawionego przez mrówki (bez wartości startowej): od turkusowego (mało) przez żółty do pomarańczowego (dużo). Skala jest liniowa i
+  wspólna dla całego przebiegu, więc widać narastanie i parowanie. Szare łącze nie ma
+  śladu: nie prowadziła przez nie trasa żadnej mrówki, która doszła do celu, albo zostało mniej niż 1%
+  tego, co zostawia jedna mrówka na trasie optymalnej (Q / koszt). Ten próg rośnie razem z Q, więc słabe
+  ślady widać też przy małym Q. Niebieska linia to najlepsza dotąd trasa. W nagłówku są parametry: α, β, ρ, Q oraz
   liczba mrówek i iteracji.
 
 Krok 0 to stan początkowy: w kolejce Dijkstry jest tylko źródło, a w ACO feromony mają wartość
