@@ -30,7 +30,10 @@ PRE_ITERATIONS = 50
 REROUTE_ITERATIONS = 100
 CHECKPOINTS = (10, 20, 50, 100)
 FAILURE_SEED = 0
-SCENARIO_FIELDS = ["topology", "scenario_id", "source", "target", "failure_kind"]
+# awaria wybrana z trasy Dijkstry przed uruchomieniem ACO, wspólna dla wszystkich konfiguracji
+FIXED_FAILURE_SOURCE = "dijkstra_fixed"
+SCENARIO_FIELDS = ["topology", "scenario_id", "source", "target", "failure_kind", "failed_element",
+                   "failure_source"]
 
 
 def configurations():
@@ -41,21 +44,43 @@ def configurations():
     return configs
 
 
-def scenario_id(source, target, failure_kind):
-    return f"{source}->{target}|{failure_kind}"
+def scenario_id(topology, source, target, failure_kind, failed_element):
+    element = "-".join(failed_element) if failure_kind == "edge" else failed_element
+    return f"{topology}|{source}->{target}|{failure_kind}:{element}"
+
+
+def choose_fixed_failure(graph, source, target, dijkstra_path, failure_kind, failure_seed):
+    """Awaria niezależna od ACO: (element, wynik Dijkstry po awarii, odrzucone elementy).
+
+    Kandydaci to elementy trasy Dijkstry przed awarią, uporządkowani deterministycznie przez
+    choose_failed_element() bez trasy ACO. Element, którego usunięcie odcina cel, jest odrzucany i bierzemy
+    następnego. Gdy każdy odcina cel, zwraca (None, None, odrzucone).
+
+    Inaczej niż w symulatorze (src/simulation.py: run_scenario), gdzie awaria celowo trafia w trasę ACO:
+    tu ta sama awaria musi obowiązywać wszystkie konfiguracje, żeby jedyną różnicą były parametry ACO.
+    """
+    rejected = []
+    while True:
+        element, _ = choose_failed_element(dijkstra_path, None, failure_kind, failure_seed, excluded=rejected)
+        if element is None:
+            return None, None, rejected
+        dijkstra_after = dijkstra(apply_failure(graph, failure_kind, element), source, target)
+        if dijkstra_after.path is not None:
+            return element, dijkstra_after, rejected
+        rejected.append(element)
 
 
 def build_scenarios(graph, topology, n_pairs, failure_kinds=("edge", "node"), pairs=None):
-    """Scenariusz to para i rodzaj awarii. Konkretny element wybiera fail_route() po przebiegu ACO.
+    """Scenariusz = para, rodzaj awarii i konkretny uszkodzony element, ustalone przed uruchomieniem ACO.
 
-    Pomijamy pary, w których każda awaria na trasie Dijkstry odcina cel. Element odcinający cel leży na
-    każdej trasie, więc wystarczy poszukać takich elementów na trasie Dijkstry (cut_elements).
+    Każda konfiguracja (i każdy seed) dostaje dokładnie ten sam scenariusz. Pomijamy pary, w których nie ma
+    czego uszkodzić albo każdy element trasy Dijkstry odcina cel.
     """
     if pairs is None:
         pairs = sample_pairs(graph, n_pairs, seed=0)
     scenarios = []
     counts = {kind: {"topology": topology, "failure_kind": kind, "attempted": 0,
-                     "no_failure_element": 0, "disconnected": 0, "kept": 0}
+                     "no_failure_element": 0, "disconnected": 0, "replaced_cut_element": 0, "kept": 0}
               for kind in failure_kinds}
     for pair_index, (source, target) in enumerate(pairs):
         dijkstra_before = dijkstra(graph, source, target)
@@ -63,26 +88,31 @@ def build_scenarios(graph, topology, n_pairs, failure_kinds=("edge", "node"), pa
         for failure_kind in failure_kinds:
             kind_counts = counts[failure_kind]
             kind_counts["attempted"] += 1
-            candidates = failure_candidates(dijkstra_before.path, failure_kind)
-            if not candidates:
+            if not failure_candidates(dijkstra_before.path, failure_kind):
                 kind_counts["no_failure_element"] += 1
                 continue
-            cut_elements = [element for element in candidates
-                            if dijkstra(apply_failure(graph, failure_kind, element), source, target).path is None]
-            if len(cut_elements) == len(candidates):
+            element, dijkstra_after, rejected = choose_fixed_failure(
+                graph, source, target, dijkstra_before.path, failure_kind, failure_seed)
+            if element is None:
                 kind_counts["disconnected"] += 1
                 continue
+            kind_counts["replaced_cut_element"] += bool(rejected)
             kind_counts["kept"] += 1
             scenarios.append({
                 "topology": topology,
-                "scenario_id": scenario_id(source, target, failure_kind),
+                "scenario_id": scenario_id(topology, source, target, failure_kind, element),
                 "source": source,
                 "target": target,
                 "failure_kind": failure_kind,
+                "failed_element": element,
+                "failure_source": FIXED_FAILURE_SOURCE,
                 "failure_seed": failure_seed,
+                "rejected_elements": rejected,
                 "dijkstra_path": dijkstra_before.path,
-                "cut_elements": cut_elements,
                 "optimal_before": dijkstra_before.cost,
+                "optimal_after": dijkstra_after.cost,
+                "optimal_hops_after": route_hops(dijkstra_after.path),
+                "dijkstra_time_after_ms": dijkstra_after.time,
             })
 
     scenario_ids = [scenario["scenario_id"] for scenario in scenarios]
@@ -91,17 +121,9 @@ def build_scenarios(graph, topology, n_pairs, failure_kinds=("edge", "node"), pa
     return scenarios, pd.DataFrame(counts.values())
 
 
-def fail_route(graph, scenario, aco_path):
-    """Awaria po przebiegu ACO: (pola do zapisania, graf po awarii, wynik Dijkstry po awarii).
-
-    Nigdy nie odcina celu. Jeśli ACO nie ma trasy, psuje się trasa Dijkstry. Inaczej konfiguracje, które
-    często nie znajdują trasy, byłyby oceniane tylko w łatwiejszych przypadkach.
-    """
-    element, source = choose_failed_element(scenario["dijkstra_path"], aco_path, scenario["failure_kind"],
-                                            scenario["failure_seed"], excluded=scenario["cut_elements"])
-    failed_graph = apply_failure(graph, scenario["failure_kind"], element)
-    return ({"failed_element": element, "failure_source": source}, failed_graph,
-            dijkstra(failed_graph, scenario["source"], scenario["target"]))
+def scenario_failure(graph, scenario):
+    """Graf po zapisanej w scenariuszu awarii. Niczego nie wybiera: element jest już ustalony."""
+    return apply_failure(graph, scenario["failure_kind"], scenario["failed_element"])
 
 
 def run_configuration(graph, scenario, config, seed):
@@ -110,19 +132,18 @@ def run_configuration(graph, scenario, config, seed):
                                rho=config["rho"], q=config["q"], seed=seed)
     aco_before = aco.find_route(source, target, num_ants=PRE_ANTS, num_iterations=PRE_ITERATIONS)
 
-    failure, failed_graph, dijkstra_after = fail_route(graph, scenario, aco_before.path)
+    failed_graph = scenario_failure(graph, scenario)
     failure_hit_aco_route = aco_before.path is not None and not nx.is_path(failed_graph, aco_before.path)
 
     aco.rng = random.Random(1000 + seed)
     aco_after = aco.reroute(failed_graph, source, target,
                             num_ants=config["reroute_ants"], num_iterations=REROUTE_ITERATIONS)
 
-    optimal_cost = dijkstra_after.cost
+    optimal_cost = scenario["optimal_after"]
     found = aco_after.path is not None
     iteration = adaptation_iteration(aco_after.history, optimal_cost)
     row = {
         **{field: scenario[field] for field in SCENARIO_FIELDS},
-        **failure,
         "seed": seed,
         **config,
         "found_before": aco_before.path is not None,
@@ -136,7 +157,7 @@ def run_configuration(graph, scenario, config, seed):
         "adaptation_iteration": iteration,
         "adaptation_success": iteration is not None,
         **time_metrics(aco_after, optimal_cost),
-        "dijkstra_time_ms": dijkstra_after.time,
+        "dijkstra_time_ms": scenario["dijkstra_time_after_ms"],
     }
     for checkpoint in CHECKPOINTS:
         best_cost = aco_after.history[checkpoint - 1]["best_cost"]

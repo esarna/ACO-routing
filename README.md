@@ -315,6 +315,25 @@ Algorytmy zwracają `RouteResult` (`src/structures_and_data/result.py`):
 
 ## Wybór awarii
 
+Projekt świadomie ma dwa tryby wyboru awarii:
+
+| Tryb | Gdzie | Cel |
+|---|---|---|
+| **awaria trafiająca w trasę ACO** | symulator, wizualizacja, `aco_baseline.py`, `aco_memory.py` | pokazać rzeczywistą reakcję ACO na uszkodzenie jego trasy |
+| **stała awaria z trasy Dijkstry** (`failure_source = "dijkstra_fixed"`) | `aco_parameters.py`, `aco_tuning.py` | porównać konfiguracje uczciwie: jedyną różnicą są parametry ACO |
+
+### Eksperymenty parametrów i strojenie
+
+`build_scenarios()` w `src/experiments/aco_parameters.py` ustala awarię **przed uruchomieniem ACO**, raz na parę
+i rodzaj awarii. Kandydaci to łącza albo węzły pośrednie trasy Dijkstry, uporządkowane deterministycznie
+z seeda awarii (indeks pary). Element, którego usunięcie odcina cel, jest odrzucany i brany jest następny
+(`rejected_elements`, licznik `replaced_cut_element`). Jeśli każdy odcina cel, scenariusz jest pomijany
+(`disconnected` w `*_counts_*.csv`). Element jest zapisany w scenariuszu i w `scenario_id`
+(np. `Ans|4->5|edge:4-5`), a wszystkie konfiguracje, seedy oraz warianty warm i cold używają dokładnie
+tej samej awarii. Kolumna `failure_hit_aco_route` mówi, czy awaria trafiła w trasę ACO danej konfiguracji.
+
+### Symulator i demo
+
 `choose_failed_element()` w `src/simulation.py` uszkadza, w tej kolejności:
 
 1. element wspólny dla tras Dijkstry i ACO (`failure_source = "common"`),
@@ -381,7 +400,8 @@ Oba pliki mają też czasy opisane w sekcji [Pomiar czasu](#pomiar-czasu).
 węzeł na trasie ACO (w miarę możliwości wspólny z trasą Dijkstry) i porównuje ACO z zachowanymi feromonami (warm) z ACO od zera (cold) przy tym
 samym budżecie. Zapisuje `results/aco_memory_{raw,counts,variants,pairs}_<topologia>.csv`.
 
-`src/experiments/aco_parameters.py` bierze 20 par i seedy 0–9, wybiera awarię po każdym przebiegu ACO i zmienia
+`src/experiments/aco_parameters.py` bierze 20 par i seedy 0–9, ustala jedną awarię na parę i rodzaj awarii
+(patrz [Wybór awarii](#wybór-awarii)) i zmienia
 po jednym parametrze względem konfiguracji bazowej (9 konfiguracji, 100 iteracji po awarii). Zapisuje
 `results/aco_parameters_{scenarios,counts,raw,summary,vs_baseline}_<topologia>.csv`.
 

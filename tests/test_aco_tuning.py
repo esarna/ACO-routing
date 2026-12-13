@@ -70,6 +70,25 @@ def test_warm_reroute_matches_aco_parameters():
                 assert row[f"within_5_at_{checkpoint}"] == (ratio is not None and ratio <= 1.05)
 
 
+def failures_by_run(rows):
+    return {(row["seed"], row["failure_kind"], row["phase"]): (row["scenario_id"], row["failed_element"])
+            for row in rows if row["phase"] != "before"}
+
+
+def test_all_configurations_and_warm_cold_share_the_failure():
+    graph, scenarios, base_rows = run_small(with_cold=True)
+    source, target = scenarios[0]["source"], scenarios[0]["target"]
+    other = {"alpha": 0.25, "beta": 0.5, "rho": 0.3, "q": 0.01}
+    other_rows = run_task(("Geant2010", source, target, scenarios, other, [0, 1], True))
+    assert failures_by_run(base_rows) == failures_by_run(other_rows)
+
+    expected = {s["failure_kind"]: (s["scenario_id"], s["failed_element"]) for s in scenarios}
+    for (_, kind, phase), failure in failures_by_run(base_rows).items():
+        assert phase in ("after_warm", "after_cold")
+        assert failure == expected[kind]
+    assert all(row["failure_source"] == "dijkstra_fixed" for row in base_rows if row["phase"] != "before")
+
+
 def test_selection_keeps_aco_and_control_separate():
     configs = [BASELINE, {**BASELINE, "q": 0.01}, {**BASELINE, "alpha": 0.0}]
     scores = [0.2, 0.6, 0.9]
