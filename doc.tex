@@ -899,20 +899,21 @@ Liczba mrówek przed awarią prawie nie zmienia wyniku po awarii.
 \begin{table}[H]
 \centering\small
 \resizebox{\textwidth}{!}{%
-\begin{tabular}{llrrrrr}
+\begin{tabular}{llrrrrrr}
 \toprule
-\textbf{Sieć} & \textbf{faza} & \textbf{Dijkstra} & \textbf{ACO: 1. trasa} & \textbf{ACO: do 5\%}
- & \textbf{ACO: budżet} & \textbf{budżet / Dijkstra} \\
+\textbf{Sieć} & \textbf{faza} & \textbf{Dijkstra} & \textbf{1. trasa} & \textbf{do 5\%}
+ & \textbf{stabilizacja} & \textbf{stabilizacja / Dijkstra} & \textbf{cały budżet} \\
 \midrule
-Ans       & przed & 0,0087 & 0,37 & 0,39 & 15,6 & ok.\ 1800$\times$ \\
-Geant2010 & przed & 0,020 & 0,45 & 0,56 & 20,2 & ok.\ 1000$\times$ \\
-Deltacom  & przed & 0,080 & 0,84 & 3,13 & 37,7 & ok.\ 470$\times$ \\
-Ans       & po, warm & 0,036 & 0,53 & 0,59 & 19,4 & ok.\ 530$\times$ \\
-Geant2010 & po, warm & 0,072 & 0,81 & 0,96 & 28,9 & ok.\ 400$\times$ \\
-Deltacom  & po, warm & 0,225 & 1,53 & 4,94 & 47,4 & ok.\ 210$\times$ \\
+Ans       & przed & 0,0087 & 0,37 & 0,39 & 0,40 & 46$\times$ & 15,6 \\
+Geant2010 & przed & 0,020 & 0,45 & 0,56 & 0,60 & 30$\times$ & 20,2 \\
+Deltacom  & przed & 0,080 & 0,84 & 3,13 & 8,76 & 109$\times$ & 37,7 \\
+Ans       & po, warm & 0,036 & 0,53 & 0,59 & 0,62 & 17$\times$ & 19,4 \\
+Geant2010 & po, warm & 0,072 & 0,81 & 0,96 & 1,38 & 19$\times$ & 28,9 \\
+Deltacom  & po, warm & 0,225 & 1,53 & 4,94 & 7,71 & 34$\times$ & 47,4 \\
 \bottomrule
 \end{tabular}}
-\caption{Mediany czasu [ms] nastrojonego ACO i Dijkstry (serwer, jeden proces). Czas ,,do 5\%'' tylko z przebiegów,
+\caption{Mediany czasu [ms] nastrojonego ACO i Dijkstry (serwer, jeden proces). Stabilizacja to koniec iteracji,
+w której pojawiła się trasa końcowa; ,,cały budżet'' to czas wszystkich iteracji. Czas ,,do 5\%'' tylko z przebiegów,
 które go osiągnęły. Po awarii oba algorytmy działają na widoku grafu (\texttt{restricted\_view}), który spowalnia
 każdy z nich około 2,3--2,8 razy.}
 \label{tab:czas}
@@ -927,8 +928,17 @@ Dijkstra to gwiazdka w punkcie (1; 100\%).}
 \end{figure}
 
 W żadnym z kilku tysięcy pomiarów ACO nie znalazło trasy do 5\% od optimum szybciej, niż Dijkstra kończy obliczenia.
-Już pierwsza jakakolwiek trasa ACO pojawia się 7--42 razy później niż wynik Dijkstry, a pełny budżet, czyli
-rzeczywisty koszt uruchomienia, to setki razy czas Dijkstry. Uwzględniając nieudane przebiegi, jedna trasa do 5\%
+Główną miarą szybkości ACO jest \textbf{czas stabilizacji}, czyli chwila, w której kolonia znalazła trasę
+końcową. Nastrojone ACO stabilizuje się po 17--46 czasach Dijkstry w Ans i Geant2010 oraz po 34 (po awarii)
+i 109 (przed awarią) czasach Dijkstry w Deltacom; w Deltacom trasa końcowa pojawia się zwykle dopiero około
+9.--11. iteracji. Po awarii stabilizacja jest szybsza niż przed nią, bo zachowany feromon prowadzi mrówki.
+Już pierwsza jakakolwiek trasa pojawia się 7--42 razy później niż wynik Dijkstry.
+
+Czas stabilizacji trzeba czytać razem z jakością: konfiguracja bazowa w Deltacom stabilizuje się po awarii
+po zaledwie 8 czasach Dijkstry, ale tylko 11\% jej tras mieści się w 5\% od optimum, bo kolonia szybko utknęła
+na złej trasie. Poza tym moment stabilizacji jest znany dopiero po fakcie: w trakcie działania ACO nie wie,
+że dalsze iteracje niczego nie poprawią, więc rzeczywisty koszt jednego uruchomienia to cały budżet, setki razy
+czas Dijkstry. Uwzględniając nieudane przebiegi, jedna trasa do 5\%
 kosztuje w Deltacom około 340 (przed awarią) i 140 (po awarii, warm) czasów Dijkstry. Audyt pomiarów potwierdził,
 że różnica nie wynika z błędu pomiaru: oba algorytmy dostają ten sam graf, żaden nie korzysta z zapamiętanego wyniku,
 rozrzut powtórzeń to 2--9\% (Dijkstra) i 1--3\% (ACO), a powtórzone przebiegi ACO dały trasy identyczne z oficjalnymi
@@ -1070,7 +1080,8 @@ Z (przybliżenie), pasek przewijania. Zrzuty w \texttt{analysis/zrzuty/} powsta�
 
 \textbf{Dijkstra jest korzystniejszy w problemie, który badaliśmy}, czyli przy pełnej wiedzy o grafie, jednym
 addytywnym koszcie i jednym miejscu obliczeń. Zawsze daje optimum, także po awarii, jest deterministyczny,
-nie ma parametrów i jest od kilkudziesięciu do kilkuset razy szybszy niż pełny budżet ACO. W żadnym przebiegu ACO
+nie ma parametrów, a nastrojone ACO stabilizuje się dopiero po 17--109 czasach Dijkstry (cały budżet to setki razy
+więcej). W żadnym przebiegu ACO
 nie dało dobrej trasy szybciej. Przewaga rośnie z długością tras: w Kdl ACO przy tym samym budżecie znajduje trasę
 do 5\% od optimum tylko w co trzecim przebiegu. Do przeliczenia trasy po awarii w centralnym kontrolerze, np.\ w sieci
 SDN albo w protokole stanu łącza jak OSPF, rozsądnym wyborem jest więc Dijkstra.
@@ -1118,7 +1129,8 @@ Audytowalność & seedy, manifesty ze skrótami kodu i danych oraz kontrola zgod
     przebieg ACO; mimo to pojedynczy wynik ACO trzeba oceniać rozkładem, a nie jednym uruchomieniem. \\
 Dobór hiperparametrów & największy efekt w projekcie (48--68 p.p.); wymaga osobnego zbioru par i kosztownego
     przeszukiwania. \\
-Koszt obliczeniowy & setki razy więcej niż Dijkstra przy pełnym budżecie oraz dodatkowy koszt strojenia. \\
+Koszt obliczeniowy & stabilizacja 17--109 razy wolniejsza niż Dijkstra, cały budżet setki razy; do tego koszt
+    strojenia. \\
 \bottomrule
 \end{tabularx}
 \caption{Pojęcia z wykładu a wyniki projektu.}
@@ -1156,8 +1168,8 @@ Zaimplementowaliśmy Dijkstrę i algorytm mrówkowy (Ant System), symulację awa
 powtarzalnych eksperymentów na pięciu rzeczywistych topologiach. Najważniejsze wnioski:
 
 \begin{enumerate}
-    \item Dijkstra jest w badanym problemie lepszy pod każdym względem: zawsze optymalny i setki razy szybszy niż
-          pełny budżet ACO. ACO ani razu nie dało dobrej trasy szybciej.
+    \item Dijkstra jest w badanym problemie lepszy pod każdym względem: zawsze optymalny, a nastrojone ACO stabilizuje się
+          dopiero po 17--109 czasach Dijkstry (po awarii 17--34). ACO ani razu nie dało dobrej trasy szybciej.
     \item Jakość ACO zależy przede wszystkim od parametrów. Strojenie podniosło odsetek tras do 5\% od optimum
           o 48--68 p.p.; najlepsze są ustawienia słabego wpływu feromonu ($\alpha=0{,}5$, $\beta=0{,}5$,
           $\rho=0{,}1$, $Q=0{,}01$), a parametry silnie na siebie wpływają.
