@@ -3,6 +3,9 @@ import pytest
 
 from src.config import TOPOLOGIES
 from src.experiments import analysis
+from src.experiments import aco_colony as colony
+from src.experiments import aco_multi_failure as multi
+from src.experiments import aco_scaling as scaling
 from src.experiments import aco_tuning as tuning
 from src.experiments.aco_baseline import run_aco
 from src.experiments.aco_memory import run_experiment as run_memory
@@ -14,7 +17,8 @@ from src.structures_and_data.topology import load_topology
 SMALL_GRID = {"alpha": [0.5, 1.0], "beta": [0.5], "rho": [0.1], "q": [0.01]}
 FIGURES = ["01_odleglosc_od_optimum.png", "02_jakosc_a_dlugosc_trasy.png", "03_warm_vs_cold.png",
            "04_parametry_pojedynczo.png", "05_siatka_interakcje.png", "06_walidacja.png", "07_zbieznosc.png",
-           "08_czas.png", "09_oplacalnosc.png"]
+           "08_czas.png", "09_oplacalnosc.png", "10_jakosc_nastrojonego_aco.png", "11_kolejne_awarie.png",
+           "12_kolonia_i_budzet.png", "13_skalowanie_dlugosc_trasy.png", "14_skalowanie_czas.png"]
 
 
 def write_small_results(out):
@@ -36,6 +40,10 @@ def write_small_results(out):
     ofat_best, _, _ = tuning.load_ofat_best(out)
     tuning.run_tuning(out, SMALL_GRID, tuning_pairs, validation_pairs, [0], [0], [0], workers=1, resume=False,
                       ofat_best=ofat_best)
+    multi.run_experiment(out, validation_pairs, [0])
+    colony.run_experiment(out, validation_pairs, [0], [0])
+    larger = {t: tuning.split_pairs(tuning.cached_topology(t), 2, 2)[1][:1] for t in scaling.TOPOLOGIES}
+    scaling.run_experiment(out, larger, [0])
 
 
 @pytest.fixture(scope="module")
