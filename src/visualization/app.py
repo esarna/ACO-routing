@@ -1,121 +1,87 @@
-"""Okno pygame: Dijkstra (lewo) i ACO (prawo) na tym samym scenariuszu.
+"""Okno pygame: demonstracja ACO na jednym dużym grafie sieci (przed awarią i po kolejnych awariach).
 
-Pod panelami: wykres zbieżności ACO, tabela statystyk i pasek odtwarzania.
+Układ: nagłówek, graf z narracją i legendą, kolumna z etapami, wskaźnikami i wykresem zbieżności bieżącej
+fazy, pasek odtwarzania z osią czasu faz. Klawisz D dzieli graf na dwa panele: ślad Dijkstry i ACO.
+Wszystko, co rysujemy, pochodzi z Simulation (frames.py): rzeczywiste ścieżki mrówek, feromon i trasy.
+Ruch mrówki między węzłami w trakcie odtwarzania to tylko interpolacja zapisanej ścieżki.
 """
 import math
 
 import pygame
 
-from src.metrics import relative_cost_gap, route_hops
+from src.visualization.frames import trails
+from src.visualization.official import describe
+from src.visualization.story import WITHIN, gap, name, narrate, phase_result, phase_title
 
-WIDTH, HEIGHT = 1280, 880
-MARGIN = 20
-PANEL_TOP = 16
-PANEL_HEIGHT = 520
-HEADER = 60
-LEGEND = 56
-BOTTOM_TOP = PANEL_TOP + PANEL_HEIGHT + 16
-BOTTOM_HEIGHT = 216
-CONTROLS_TOP = BOTTOM_TOP + BOTTOM_HEIGHT + 16
-CONTROLS_HEIGHT = 40
-FOOTER_Y = CONTROLS_TOP + CONTROLS_HEIGHT + 14
-
-SPEEDS = [1, 2, 5, 10, 20, 40]          # kroki na sekundę
-DEFAULT_SPEED = 3
-FAILURE_HOLD_S = 1.0                     # zatrzymanie na awarii przy odtwarzaniu
+DEFAULT_SIZE = (1280, 800)
+SPEEDS = [1, 2, 4, 8, 15, 30]            # iteracje na sekundę
+DEFAULT_SPEED = 2
+FAILURE_HOLD_S = 2.5                     # zatrzymanie na momencie awarii
+PHASE_END_HOLD_S = 1.0                   # zatrzymanie na końcu fazy
 HOLD_DELAY_S = 0.35                      # po tym czasie przytrzymana strzałka zaczyna przewijać
-HOLD_MAX_RATE = 60                       # maksymalna prędkość przewijania (kroki/s)
+HOLD_MAX_RATE = 60
 
-BG = (250, 250, 249)
-BORDER = (228, 228, 231)
-TEXT = (39, 39, 42)
-MUTED = (113, 113, 122)
-EDGE = (212, 212, 216)
-NODE = (82, 82, 91)
-UNVISITED = (161, 161, 170)
-ROUTE = (37, 99, 235)
-OLD_ROUTE = (191, 219, 254)
-CHECK = (124, 58, 237)
-TREE = (196, 181, 253)
-FAIL = (220, 38, 38)
-PHEROMONE_LOW = (20, 184, 166)          # turkus: mało feromonu
-PHEROMONE_MID = (234, 179, 8)
-PHEROMONE_HIGH = (234, 88, 12)           # pomarańczowy: dużo feromonu
-ACO_LINE = PHEROMONE_HIGH
-NODE_RADIUS = 4
-PHEROMONE_WIDTH = 3
-WHITE = (255, 255, 255)
-BUTTON = (244, 244, 245)
-BUTTON_HOVER = (228, 228, 231)
-
-PHASE_NAMES = {"before": "przed awarią", "after": "po awarii"}
-FAILURE_SOURCES = {"common": "na obu trasach", "aco": "na trasie ACO", "dijkstra": "na trasie Dijkstry"}
+# kolory (ciemny motyw; Dijkstra, ACO i awaria sprawdzone walidatorem palety na tle SURFACE)
+PAGE = (12, 12, 14)
+SURFACE = (24, 24, 27)
+RAISED = (38, 38, 42)
+BORDER = (52, 52, 58)
+INK = (240, 240, 240)
+INK2 = (170, 170, 176)
+INK3 = (118, 118, 124)
+EDGE = (74, 74, 80)
+NODE = (150, 150, 156)
+DIJKSTRA = (51, 140, 237)
+DIJKSTRA_SOFT = (36, 78, 128)
+ACO = (210, 142, 5)
+FAIL = (220, 60, 61)
+DEMO = (152, 135, 239)
+ROUTE = (245, 245, 245)
+ANT = (255, 236, 196)
+PHEROMONE_LOW = (92, 64, 8)
+PHEROMONE_HIGH = (255, 196, 70)
+CHART_TOP = 30.0                         # wykres zbieżności: wyżej niż 30% rysujemy na górnej krawędzi
+MIN_TRAIL = 0.03                         # ślad słabszy niż 3% maksimum w fazie nie jest rysowany
+ZOOM_CONTEXT, ZOOM_MAX = 0.45, 3.0         # przybliżenie: co najmniej 45% sieci w każdym wymiarze, najwyżej 3x
+ZOOM_BELOW = 0.2                         # przybliżenie na starcie, gdy obszar tras < 20% obszaru sieci (klawisz Z)
 
 
 class Fonts:
-    def __init__(self):
-        family = "helveticaneue,helvetica,arial"
-        self.title = pygame.font.SysFont(family, 17, bold=True)
-        self.text = pygame.font.SysFont(family, 15)
-        self.small = pygame.font.SysFont(family, 13)
+    def __init__(self, scale):
+        family = "segoeui,helveticaneue,helvetica,arial"
+        size = lambda px: max(12, round(px * scale))  # noqa: E731
+        self.title = pygame.font.SysFont(family, size(23), bold=True)
+        self.h2 = pygame.font.SysFont(family, size(19), bold=True)
+        self.text = pygame.font.SysFont(family, size(17))
+        self.small = pygame.font.SysFont(family, size(16))
+        self.big = pygame.font.SysFont(family, size(28), bold=True)
+        self.badge = pygame.font.SysFont(family, size(15), bold=True)
 
 
 def lerp(a, b, t):
     return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
 
 
-def pheromone_color(t):
-    """0 = mało (turkus), 1 = dużo (pomarańczowy), po drodze żółty."""
-    if t < 0.5:
-        return lerp(PHEROMONE_LOW, PHEROMONE_MID, t * 2)
-    return lerp(PHEROMONE_MID, PHEROMONE_HIGH, (t - 0.5) * 2)
-
-
-class PheromoneScale:
-    """Jedna liniowa skala kolorów dla całej symulacji, liczona tylko ze śladów mrówek.
-
-    Ślad to feromon na łączu minus to, co zostało po parowaniu z jego wartości startowej. Bez tego przy
-    małym Q wartość startowa zasłania to, co zostawiły mrówki. 1 = najsilniejszy ślad w całym przebiegu.
-
-    Ślad widać, gdy ma co najmniej MIN_TRAIL tego, co zostawia jedna mrówka na trasie optymalnej
-    (Q / koszt). Próg rośnie razem z Q, więc słabe ślady widać tak samo dla każdego Q. Szare łącze to
-    takie, po którym mrówki nie doszły do celu albo ich ślad prawie wyparował.
-    """
-
-    MIN_TRAIL = 0.01
-
-    def __init__(self, sim):
-        self.initial = sim.frames_before()[0].pheromones
-        self.kept = 1 - sim.aco_params["rho"]         # część feromonu, która zostaje po jednej iteracji
-        self.iterations_before = sim.num_iterations
-        one_ant = sim.aco_params["q"] / max(sim.dijkstra_before.cost, 1e-9)
-        self.threshold = self.MIN_TRAIL * one_ant
-        self.high = max((tau for frame in sim.frames for tau in self.trails(frame).values()), default=1.0)
-
-    def trails(self, frame):
-        """Widoczne ślady mrówek w danej klatce: łącze -> ilość feromonu zostawionego przez mrówki."""
-        iterations = frame.iteration + (self.iterations_before if frame.phase == "after" else 0)
-        remaining = self.kept ** iterations
-        trails = {}
-        for edge, tau in frame.pheromones.items():
-            trail = tau - self.initial[edge] * remaining
-            # druga część warunku odrzuca błędy zaokrągleń, gdy Q jest bliskie zera
-            if trail >= self.threshold and trail > 1e-9 * self.initial[edge]:
-                trails[edge] = trail
-        return trails
-
-    def position(self, trail):
-        return min(1.0, trail / self.high)
-
-
-def text(surface, font, value, pos, color=TEXT, anchor="topleft"):
+def text(surface, font, value, pos, color=INK, anchor="topleft"):
     image = font.render(value, True, color)
-    rect = image.get_rect(**{anchor: pos})
+    rect = image.get_rect(**{anchor: (round(pos[0]), round(pos[1]))})
     surface.blit(image, rect)
     return rect
 
 
-def dashed_line(surface, color, start, end, dash=6, gap=4):
+def wrap(font, value, width):
+    lines, line = [], ""
+    for word in value.split():
+        candidate = f"{line} {word}".strip()
+        if font.size(candidate)[0] <= width or not line:
+            line = candidate
+        else:
+            lines.append(line)
+            line = word
+    return lines + ([line] if line else [])
+
+
+def dashed(surface, color, start, end, width=2, dash=9, gap_=6):
     (x1, y1), (x2, y2) = start, end
     length = math.hypot(x2 - x1, y2 - y1)
     if length == 0:
@@ -124,14 +90,28 @@ def dashed_line(surface, color, start, end, dash=6, gap=4):
     pos = 0.0
     while pos < length:
         stop = min(pos + dash, length)
-        pygame.draw.line(surface, color, (x1 + dx * pos, y1 + dy * pos), (x1 + dx * stop, y1 + dy * stop))
-        pos = stop + gap
+        pygame.draw.line(surface, color, (x1 + dx * pos, y1 + dy * pos), (x1 + dx * stop, y1 + dy * stop), width)
+        pos = stop + gap_
 
 
-def cross(surface, center, size=5, color=FAIL):
+def offset(a, b, distance):
+    (x1, y1), (x2, y2) = a, b
+    length = math.hypot(x2 - x1, y2 - y1) or 1
+    nx_, ny_ = -(y2 - y1) / length * distance, (x2 - x1) / length * distance
+    return (x1 + nx_, y1 + ny_), (x2 + nx_, y2 + ny_)
+
+
+def thick(surface, color, a, b, width):
+    pygame.draw.line(surface, color, a, b, width)
+    for p in (a, b):
+        pygame.draw.circle(surface, color, p, width / 2)
+
+
+def cross(surface, center, size=8, color=FAIL, width=4):
     x, y = center
-    pygame.draw.line(surface, color, (x - size, y - size), (x + size, y + size), 3)
-    pygame.draw.line(surface, color, (x - size, y + size), (x + size, y - size), 3)
+    pygame.draw.circle(surface, PAGE, center, size + 5)
+    pygame.draw.line(surface, color, (x - size, y - size), (x + size, y + size), width)
+    pygame.draw.line(surface, color, (x - size, y + size), (x + size, y - size), width)
 
 
 def project(graph, rect, padding=20):
@@ -149,32 +129,47 @@ def project(graph, rect, padding=20):
     return {n: (offset_x + xs[n] * scale, offset_y - ys[n] * scale) for n in graph}
 
 
+def focus_nodes(sim):
+    """Węzły, które mają być widoczne w przybliżeniu: S, T, trasy i awarie z całego przebiegu."""
+    nodes = {sim.source, sim.target}
+    for phase in sim.phases:
+        for frame in (phase.final,):
+            nodes.update(frame.best_path or ())
+        nodes.update(phase.optimum.path or ())
+        nodes.update(n for e in phase.failed_edges for n in e)
+        nodes.update(phase.failed_nodes)
+    return nodes
+
+
+def zoom_to(pos, nodes, rect, padding):
+    """Ta sama projekcja, powiększona tak, żeby węzły `nodes` wypełniły rect (proporcje zachowane)."""
+    xs = [pos[n][0] for n in nodes]
+    ys = [pos[n][1] for n in nodes]
+    all_x = [x for x, _ in pos.values()]
+    all_y = [y for _, y in pos.values()]
+    # wycinek co najmniej ZOOM_CONTEXT całej sieci w każdym wymiarze, żeby został kontekst
+    span_x = max(max(xs) - min(xs), ZOOM_CONTEXT * (max(all_x) - min(all_x)), 1.0)
+    span_y = max(max(ys) - min(ys), ZOOM_CONTEXT * (max(all_y) - min(all_y)), 1.0)
+    inner = rect.inflate(-2 * padding, -2 * padding)
+    scale = min(inner.width / span_x, inner.height / span_y, ZOOM_MAX)
+    cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+    return {n: (inner.centerx + (x - cx) * scale, inner.centery + (y - cy) * scale) for n, (x, y) in pos.items()}
+
+
 def path_edges(path):
     return [] if path is None else list(zip(path, path[1:]))
-
-
-def steps_word(n):
-    if n == 1:
-        return "krok"
-    if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14):
-        return "kroki"
-    return "kroków"
-
-
-def number(value):
-    return f"{value:g}"
 
 
 # --- odtwarzanie -----------------------------------------------------------------------------------
 
 class Player:
-    """Stan odtwarzania: bieżący tick, play/pauza, tempo, przewijanie przytrzymanym klawiszem."""
+    """Bieżąca klatka, play/pauza, tempo, postęp animacji mrówek do następnej klatki."""
 
-    def __init__(self, ticks):
-        self.ticks = ticks
-        self.last = len(ticks) - 1
+    def __init__(self, sim):
+        self.sim = sim
+        self.last = len(sim.ticks) - 1
         self.index = 0
-        self.playing = True
+        self.playing = False
         self.speed_index = DEFAULT_SPEED
         self.elapsed = 0.0
         self.hold_direction = 0
@@ -205,6 +200,43 @@ class Player:
     def release_step(self):
         self.hold_direction = 0
 
+    def phase(self):
+        return self.sim.ticks[self.index][0]
+
+    def seek_phase(self, phase):
+        phase = max(0, min(len(self.sim.phases) - 1, phase))
+        self.seek(self.sim.phase_start(phase))
+
+    def next_failure(self):
+        """Początek następnej awarii po bieżącej klatce (po ostatniej: pierwsza)."""
+        starts = [self.sim.phase_start(k) for k in range(1, len(self.sim.phases))]
+        if not starts:
+            return
+        self.playing = False
+        self.seek(next((s for s in starts if s > self.index), starts[0]))
+
+    def hold(self):
+        """Ile trwa przejście z bieżącej klatki do następnej i ile z tego to postój."""
+        phase, iteration = self.sim.ticks[self.index]
+        nxt = self.sim.ticks[min(self.index + 1, self.last)]
+        if nxt[0] != phase:
+            return PHASE_END_HOLD_S
+        if iteration == 0 and phase > 0:
+            return FAILURE_HOLD_S
+        return 0.0
+
+    def duration(self):
+        return 1 / self.speed + self.hold()
+
+    def progress(self):
+        """Postęp ruchu mrówek następnej klatki (0..1), None gdy nic się nie rusza."""
+        if not self.playing or self.index >= self.last:
+            return None
+        if self.sim.ticks[self.index + 1][0] != self.sim.ticks[self.index][0]:
+            return None
+        moving = self.elapsed - self.hold()
+        return None if moving < 0 else min(1.0, moving * self.speed)
+
     def update(self, dt):
         if self.hold_direction:
             self.hold_time += dt
@@ -221,448 +253,627 @@ class Player:
             self.playing = False
             return
         self.elapsed += dt
-        duration = 1 / self.speed
-        if self.ticks[self.index].phase != self.ticks[self.index + 1].phase:
-            duration += FAILURE_HOLD_S
-        if self.elapsed >= duration:
+        if self.elapsed >= self.duration():
             self.index += 1
             self.elapsed = 0.0
 
 
-class ControlBar:
-    BUTTONS = ["start", "back", "play", "forward", "end", "slower", "faster"]
+# --- układ -----------------------------------------------------------------------------------------
 
-    def __init__(self, rect, fonts):
-        self.rect = rect
-        self.fonts = fonts
-        y = rect.y + (rect.height - 30) // 2
-        x = rect.x + 10
+class Layout:
+    def __init__(self, size):
+        w, h = size
+        self.size = size
+        self.scale = min(w / 1280, h / 800)
+        s = self.scale
+        m = round(16 * s)
+        self.margin = m
+        self.header = pygame.Rect(m, m, w - 2 * m, round(58 * s))
+        self.controls = pygame.Rect(m, h - m - round(64 * s), w - 2 * m, round(64 * s))
+        top = self.header.bottom + round(8 * s)
+        rail_w = round(340 * s)
+        body_h = self.controls.top - round(10 * s) - top
+        self.graph = pygame.Rect(m, top, w - 3 * m - rail_w, body_h)
+        self.rail = pygame.Rect(self.graph.right + m, top, rail_w, body_h)
+
+
+class ControlBar:
+    def __init__(self, rect, fonts, scale):
+        self.rect, self.fonts = rect, fonts
+        b = round(40 * scale)
+        y = rect.centery - b // 2
+        x = rect.x + round(12 * scale)
         self.buttons = {}
-        for name in ["start", "back", "play", "forward", "end"]:
-            self.buttons[name] = pygame.Rect(x, y, 34, 30)
-            x += 38
-        x += 18
-        self.buttons["slower"] = pygame.Rect(x, y, 30, 30)
-        self.speed_label = pygame.Rect(x + 34, y, 96, 30)
-        self.buttons["faster"] = pygame.Rect(x + 134, y, 30, 30)
-        slider_left = x + 134 + 30 + 24
-        self.step_label_x = rect.right - 12
-        self.slider = pygame.Rect(slider_left, rect.centery - 10, rect.right - 140 - slider_left, 20)
+        for name_ in ("start", "back", "play", "forward", "end"):
+            self.buttons[name_] = pygame.Rect(x, y, b, b)
+            x += b + round(6 * scale)
+        x += round(14 * scale)
+        self.buttons["slower"] = pygame.Rect(x, y, b, b)
+        self.speed_label = pygame.Rect(x + b, y, round(86 * scale), b)
+        self.buttons["faster"] = pygame.Rect(self.speed_label.right, y, b, b)
+        left = self.buttons["faster"].right + round(28 * scale)
+        self.status_w = round(330 * scale)
+        self.track = pygame.Rect(left, rect.centery + round(8 * scale), rect.right - left - self.status_w - round(20 * scale),
+                                 round(8 * scale))
 
     def hit(self, pos):
-        for name, rect in self.buttons.items():
+        for name_, rect in self.buttons.items():
             if rect.collidepoint(pos):
-                return name
-        if self.slider.inflate(0, 12).collidepoint(pos):
+                return name_
+        if self.track.inflate(0, 36).collidepoint(pos):
             return "slider"
         return None
 
     def slider_index(self, x, n_ticks):
-        t = (x - self.slider.x) / max(self.slider.width, 1)
+        t = (x - self.track.x) / max(self.track.width, 1)
         return round(max(0.0, min(1.0, t)) * (n_ticks - 1))
 
     def slider_x(self, index, n_ticks):
-        return self.slider.x + self.slider.width * index / max(n_ticks - 1, 1)
+        return self.track.x + self.track.width * index / max(n_ticks - 1, 1)
 
-    def draw_icon(self, surface, name, rect, playing):
+    def draw_icon(self, surface, name_, rect, playing):
         cx, cy = rect.center
-        if name == "play" and playing:
-            pygame.draw.rect(surface, TEXT, (cx - 6, cy - 7, 4, 14))
-            pygame.draw.rect(surface, TEXT, (cx + 2, cy - 7, 4, 14))
-        elif name == "play":
-            pygame.draw.polygon(surface, TEXT, [(cx - 5, cy - 7), (cx - 5, cy + 7), (cx + 7, cy)])
-        elif name in ("back", "start"):
-            pygame.draw.polygon(surface, TEXT, [(cx + 5, cy - 6), (cx + 5, cy + 6), (cx - 4, cy)])
-            if name == "start":
-                pygame.draw.rect(surface, TEXT, (cx - 7, cy - 6, 3, 12))
-        elif name in ("forward", "end"):
-            pygame.draw.polygon(surface, TEXT, [(cx - 5, cy - 6), (cx - 5, cy + 6), (cx + 4, cy)])
-            if name == "end":
-                pygame.draw.rect(surface, TEXT, (cx + 5, cy - 6, 3, 12))
-        elif name in ("slower", "faster"):
-            pygame.draw.line(surface, TEXT, (cx - 5, cy), (cx + 5, cy), 2)
-            if name == "faster":
-                pygame.draw.line(surface, TEXT, (cx, cy - 5), (cx, cy + 5), 2)
+        k = rect.width / 40
+        if name_ == "play" and playing:
+            pygame.draw.rect(surface, INK, (cx - 7 * k, cy - 8 * k, 5 * k, 16 * k))
+            pygame.draw.rect(surface, INK, (cx + 2 * k, cy - 8 * k, 5 * k, 16 * k))
+        elif name_ == "play":
+            pygame.draw.polygon(surface, INK, [(cx - 6 * k, cy - 9 * k), (cx - 6 * k, cy + 9 * k), (cx + 9 * k, cy)])
+        elif name_ in ("back", "start"):
+            pygame.draw.polygon(surface, INK, [(cx + 6 * k, cy - 7 * k), (cx + 6 * k, cy + 7 * k), (cx - 5 * k, cy)])
+            if name_ == "start":
+                pygame.draw.rect(surface, INK, (cx - 9 * k, cy - 7 * k, 3 * k, 14 * k))
+        elif name_ in ("forward", "end"):
+            pygame.draw.polygon(surface, INK, [(cx - 6 * k, cy - 7 * k), (cx - 6 * k, cy + 7 * k), (cx + 5 * k, cy)])
+            if name_ == "end":
+                pygame.draw.rect(surface, INK, (cx + 6 * k, cy - 7 * k, 3 * k, 14 * k))
+        else:
+            pygame.draw.line(surface, INK, (cx - 6 * k, cy), (cx + 6 * k, cy), max(2, round(2 * k)))
+            if name_ == "faster":
+                pygame.draw.line(surface, INK, (cx, cy - 6 * k), (cx, cy + 6 * k), max(2, round(2 * k)))
 
-    def draw(self, surface, player, failure_tick, mouse):
-        pygame.draw.rect(surface, BORDER, self.rect, 1, border_radius=6)
-        for name, rect in self.buttons.items():
-            color = BUTTON_HOVER if rect.collidepoint(mouse) else BUTTON
-            pygame.draw.rect(surface, color, rect, border_radius=5)
-            self.draw_icon(surface, name, rect, player.playing)
-        text(surface, self.fonts.small, f"{player.speed} {steps_word(player.speed)}/s",
-             self.speed_label.center, TEXT, anchor="center")
+    def draw(self, surface, player, mouse):
+        sim = player.sim
+        pygame.draw.rect(surface, SURFACE, self.rect, border_radius=10)
+        for name_, rect in self.buttons.items():
+            color = BORDER if rect.collidepoint(mouse) else RAISED
+            pygame.draw.rect(surface, color, rect, border_radius=8)
+            self.draw_icon(surface, name_, rect, player.playing)
+        text(surface, self.fonts.small, f"{player.speed} it./s", self.speed_label.center, INK2, "center")
 
-        n_ticks = len(player.ticks)
-        track = pygame.Rect(self.slider.x, self.slider.centery - 2, self.slider.width, 4)
-        pygame.draw.rect(surface, BORDER, track, border_radius=2)
-        done = track.copy()
-        done.width = self.slider_x(player.index, n_ticks) - track.x
-        pygame.draw.rect(surface, MUTED, done, border_radius=2)
-        if failure_tick is not None:
-            x = self.slider_x(failure_tick, n_ticks)
-            pygame.draw.line(surface, FAIL, (x, self.slider.y), (x, self.slider.bottom), 2)
-        knob = (self.slider_x(player.index, n_ticks), self.slider.centery)
-        pygame.draw.aacircle(surface, WHITE, knob, 8)
-        pygame.draw.aacircle(surface, TEXT, knob, 8, 2)
-        text(surface, self.fonts.small, f"krok {player.index + 1} / {n_ticks}",
-             (self.step_label_x, self.rect.centery), MUTED, anchor="midright")
+        n = len(sim.ticks)
+        phases = sim.phases
+        current = player.phase()
+        for phase in phases:
+            start = self.slider_x(sim.phase_start(phase.index), n)
+            end = self.slider_x(sim.phase_start(phase.index) + len(phase.frames) - 1, n)
+            segment = pygame.Rect(start + 2, self.track.y, max(end - start - 4, 2), self.track.height)
+            pygame.draw.rect(surface, RAISED if phase.index != current else BORDER, segment, border_radius=4)
+            label = "przed awarią" if phase.index == 0 else (
+                f"awaria {phase.index}" if sim.n_failures > 1 else "po awarii")
+            text(surface, self.fonts.small, label, ((start + end) / 2, self.track.y - 6),
+                 INK if phase.index == current else INK3, "midbottom")
+            if phase.index > 0:
+                pygame.draw.line(surface, FAIL, (start, self.track.y - 4), (start, self.track.bottom + 4), 3)
+        x = self.slider_x(player.index, n)
+        done = pygame.Rect(self.track.x, self.track.y, max(x - self.track.x, 0), self.track.height)
+        pygame.draw.rect(surface, ACO, done, border_radius=4)
+        pygame.draw.circle(surface, INK, (x, self.track.centery), self.track.height + 3)
+        x, y = self.rect.right - 14, self.rect.centery
+        text(surface, self.fonts.small, "Spacja start/pauza · ←/→ krok · ↑/↓ tempo", (x, y - 1), INK3, "bottomright")
+        text(surface, self.fonts.small, "F awaria · D Dijkstra · Z przybliżenie · Esc", (x, y + 1), INK3, "topright")
 
 
 # --- rysowanie -------------------------------------------------------------------------------------
 
 class Renderer:
-    def __init__(self, sim, topology):
+    def __init__(self, sim, size=DEFAULT_SIZE, results=None):
         self.sim = sim
-        self.topology = topology
-        self.fonts = Fonts()
-        panel_width = (WIDTH - 3 * MARGIN) // 2
-        self.left = pygame.Rect(MARGIN, PANEL_TOP, panel_width, PANEL_HEIGHT)
-        self.right = pygame.Rect(2 * MARGIN + panel_width, PANEL_TOP, panel_width, PANEL_HEIGHT)
-        self.chart = pygame.Rect(MARGIN, BOTTOM_TOP, panel_width, BOTTOM_HEIGHT)
-        self.table = pygame.Rect(2 * MARGIN + panel_width, BOTTOM_TOP, panel_width, BOTTOM_HEIGHT)
-        self.controls = ControlBar(pygame.Rect(MARGIN, CONTROLS_TOP, WIDTH - 2 * MARGIN, CONTROLS_HEIGHT),
-                                   self.fonts)
-        self.scale = PheromoneScale(sim)
-        local = project(sim.graph, pygame.Rect(0, 0, panel_width, PANEL_HEIGHT - HEADER - LEGEND))
-        self.pos_left = {n: (x + self.left.x, y + self.left.y + HEADER) for n, (x, y) in local.items()}
-        self.pos_right = {n: (x + self.right.x, y + self.right.y + HEADER) for n, (x, y) in local.items()}
+        self.layout = Layout(size)
+        self.fonts = Fonts(self.layout.scale)
+        self.official = describe(sim) if results is None else describe(sim, results)
+        self.controls = ControlBar(self.layout.controls, self.fonts, self.layout.scale)
+        self._label_sides = {}
+        self.split = False
+        self.overlay = pygame.Surface(size, pygame.SRCALPHA)
+        self._positions = {}
+        self.narration_h = round(92 * self.layout.scale)
+        self.legend_h = round(40 * self.layout.scale)
+        rho = sim.config["rho"]
+        # skala feromonu: maksimum śladu w danej fazie (porównujemy łącza w obrębie fazy)
+        self.trail_high = [max((t for f in p.frames for t in trails(p, f, rho).values()), default=0.0) or 1.0
+                           for p in sim.phases]
+        self.zoom = False
+        area = self.graph_area()
+        full = self.positions(area)
+        xs = [full[n][0] for n in focus_nodes(sim)]
+        ys = [full[n][1] for n in focus_nodes(sim)]
+        span = (max(xs) - min(xs)) * (max(ys) - min(ys))
+        self.zoom = span < ZOOM_BELOW * area.width * area.height
+
+    # pozycje węzłów: jeden rzut na cały przebieg (stały układ we wszystkich fazach)
+    def positions(self, rect):
+        key = (tuple(rect), self.zoom)
+        if key not in self._positions:
+            pos = project(self.sim.graph, rect, round(22 * self.layout.scale))
+            if self.zoom:
+                pos = zoom_to(pos, focus_nodes(self.sim), rect, round(40 * self.layout.scale))
+            self._positions[key] = pos
+        return self._positions[key]
+
+    def graph_area(self):
+        g = self.layout.graph
+        return pygame.Rect(g.x, g.y + self.narration_h, g.width, g.height - self.narration_h - self.legend_h)
+
+    def panels(self):
+        area = self.graph_area()
+        if not self.split:
+            return None, area
+        half = area.width // 2
+        return pygame.Rect(area.x, area.y, half, area.height), pygame.Rect(area.x + half, area.y, half, area.height)
 
     def label(self, node):
-        return self.sim.graph.nodes[node].get("label") or node
+        return name(self.sim.graph, node)
 
-    # --- elementy wspólne -----------------------------------------------------------------------
+    # --- elementy grafu ---------------------------------------------------------------------------
 
-    def draw_base(self, surface, pos):
+    def draw_base(self, surface, pos, phase):
+        failed = {frozenset(e) for e in phase.failed_edges}
+        dead_nodes = set(phase.failed_nodes)
         for u, v in self.sim.graph.edges():
+            if frozenset((u, v)) in failed or u in dead_nodes or v in dead_nodes:
+                continue
             pygame.draw.aaline(surface, EDGE, pos[u], pos[v])
 
-    def draw_edges(self, surface, pos, edges, color, width):
-        for u, v in edges:
-            pygame.draw.line(surface, color, pos[u], pos[v], width)
+    def draw_failures(self, surface, pos, phase):
+        s = self.layout.scale
+        placed = []
+        for number, edge in enumerate(phase.failed_edges, start=1):
+            a, b = pos[edge[0]], pos[edge[1]]
+            dashed(surface, FAIL, a, b, max(1, round(2 * s)), round(6 * s), round(5 * s))
+            mid = self.failure_point(a, b, edge)
+            cross(surface, mid, round(8 * s))
+            if self.sim.n_failures > 1:
+                self.failure_badge(surface, mid, number, placed)
+        for number, node in enumerate(phase.failed_nodes, start=1):
+            pygame.draw.circle(surface, FAIL, pos[node], round(13 * s), max(2, round(3 * s)))
+            cross(surface, pos[node], round(8 * s))
 
-    def draw_failure(self, surface, pos):
-        sim = self.sim
-        if sim.failure_kind == "edge":
-            u, v = sim.failed_element
-            pygame.draw.line(surface, FAIL, pos[u], pos[v], 3)
-            center = ((pos[u][0] + pos[v][0]) / 2, (pos[u][1] + pos[v][1]) / 2)
-        else:
-            center = pos[sim.failed_element]
-            pygame.draw.aacircle(surface, FAIL, center, 9, 2)
-        cross(surface, center)
+    def failure_point(self, a, b, edge):
+        """Środek łącza, odsunięty od S i T, jeśli łącze do nich dochodzi (żeby krzyżyk nie zasłaniał końców)."""
+        t = 0.5
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        clear = 24 * self.layout.scale
+        if edge[0] in (self.sim.source, self.sim.target) and length > 2 * clear:
+            t = max(t, min(0.8, 1.6 * clear / length))
+        if edge[1] in (self.sim.source, self.sim.target) and length > 2 * clear:
+            t = min(t, max(0.2, 1 - 1.6 * clear / length))
+        return a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
 
-    def draw_endpoints(self, surface, pos):
-        for n in (self.sim.source, self.sim.target):
-            x, y = pos[n]
-            pygame.draw.aacircle(surface, TEXT, (x, y), 6)
-            text(surface, self.fonts.small, self.label(n), (x + 9, y - 8), TEXT)
+    def failure_badge(self, surface, mid, number, placed):
+        """Numer awarii przy krzyżyku; przesuwany, gdy nachodzi na wcześniejszy numer."""
+        s = self.layout.scale
+        image = self.fonts.badge.render(str(number), True, INK)
+        rect = image.get_rect().inflate(round(10 * s), round(4 * s))
+        for dx, dy in ((14, -26), (14, 10), (-34, -26), (-34, 10), (14, -48), (-34, -48)):
+            rect.topleft = (mid[0] + dx * s, mid[1] + dy * s)
+            if not any(rect.colliderect(other) for other in placed):
+                break
+        placed.append(rect)
+        pygame.draw.rect(surface, FAIL, rect, border_radius=round(6 * s))
+        surface.blit(image, image.get_rect(center=rect.center))
 
-    def draw_header(self, surface, rect, title, subtitle, detail):
-        pygame.draw.rect(surface, BORDER, rect, 1, border_radius=6)
-        title_rect = text(surface, self.fonts.title, title, (rect.x + 14, rect.y + 12))
-        text(surface, self.fonts.text, subtitle, (title_rect.right + 12, rect.y + 13), MUTED)
-        text(surface, self.fonts.small, detail, (rect.x + 14, rect.y + 37), MUTED)
-
-    def draw_glyph(self, surface, glyph, center):
-        kind, *args = glyph
-        cx, cy = center
-        if kind == "dot":
-            pygame.draw.aacircle(surface, args[0], center, args[1])
-        elif kind == "ring":
-            pygame.draw.aacircle(surface, WHITE, center, NODE_RADIUS)
-            pygame.draw.aacircle(surface, CHECK, center, NODE_RADIUS, 2)
-        elif kind == "line":
-            pygame.draw.line(surface, args[0], (cx - 9, cy), (cx + 9, cy), args[1])
-        elif kind == "cross":
-            cross(surface, center, size=4)
-
-    def draw_gradient_legend(self, surface, x, y):
-        label = text(surface, self.fonts.small, "feromon: mało", (x, y), MUTED)
-        bar = pygame.Rect(label.right + 6, y + 5, 48, 6)
-        for i in range(bar.width):
-            color = pheromone_color(i / (bar.width - 1))
-            pygame.draw.line(surface, color, (bar.x + i, bar.y), (bar.x + i, bar.bottom - 1))
-        return text(surface, self.fonts.small, "dużo", (bar.right + 6, y), MUTED).right + 16
-
-    def draw_legend(self, surface, rect, rows):
-        top = rect.bottom - LEGEND
-        pygame.draw.line(surface, BORDER, (rect.x + 14, top), (rect.right - 14, top))
-        y = top + 10
-        for row in rows:
-            x = rect.x + 14
-            for glyph, label in row:
-                if glyph[0] == "gradient":
-                    x = self.draw_gradient_legend(surface, x, y)
-                    continue
-                self.draw_glyph(surface, glyph, (x + 9, y + 8))
-                x = text(surface, self.fonts.small, label, (x + 24, y), MUTED).right + 16
-            y += 21
-
-    # --- Dijkstra -------------------------------------------------------------------------------
-
-    def draw_dijkstra(self, surface, tick):
-        sim, pos = self.sim, self.pos_left
-        trace = sim.trace(tick.phase)
-        step = trace.steps[tick.dijkstra_step]
-        done = tick.dijkstra_step == len(trace.steps) - 1
-
-        self.draw_base(surface, pos)
-        if tick.phase == "after":
-            self.draw_edges(surface, pos, path_edges(sim.dijkstra_before.path), OLD_ROUTE, 6)
-        self.draw_edges(surface, pos, step.tree, TREE, 3)
-        if done:
-            self.draw_edges(surface, pos, path_edges(trace.path), ROUTE, 3)
-        else:
-            self.draw_edges(surface, pos, step.checked, CHECK, 2)
-        if tick.phase == "after":
-            self.draw_failure(surface, pos)
-
-        for n in sim.graph:
-            if n in (sim.source, sim.target):
+    def draw_pheromone(self, surface, pos, phase, frame):
+        s = self.layout.scale
+        items = sorted(trails(phase, frame, self.sim.config["rho"]).items(), key=lambda item: item[1])
+        high = self.trail_high[phase.index]
+        for edge, trail in items:
+            t = min(1.0, trail / high)
+            if t < MIN_TRAIL:
                 continue
-            if n == step.current and not done:
-                pygame.draw.aacircle(surface, CHECK, pos[n], NODE_RADIUS)
-            elif n in step.visited:
-                pygame.draw.aacircle(surface, NODE, pos[n], NODE_RADIUS)
-            elif n in step.frontier:
-                self.draw_glyph(surface, ("ring",), pos[n])
-            else:
-                pygame.draw.aacircle(surface, UNVISITED, pos[n], NODE_RADIUS)
-        self.draw_endpoints(surface, pos)
-
-        n_steps = len(trace.steps) - 1
-        subtitle = f"{PHASE_NAMES[tick.phase]}, krok {tick.dijkstra_step}/{n_steps}"
-        if step.current is None:
-            detail = f"start: w kolejce tylko źródło {self.label(sim.source)} (odległość 0)"
-        elif done and trace.path is not None:
-            detail = f"cel osiągnięty po {n_steps} {'kroku' if n_steps == 1 else 'krokach'}, koszt {trace.cost:.2f} ms"
-        elif done:
-            detail = f"cel nieosiągalny, sprawdzono {n_steps} węzłów"
-        else:
-            detail = (f"z kolejki zdjęty {self.label(step.current)} "
-                      f"(odległość {step.distance:.2f} ms), sprawdzone łącza: {len(step.checked)}")
-        self.draw_header(surface, self.left, "Dijkstra", subtitle, detail)
-        self.draw_legend(surface, self.left, [
-            [(("dot", TEXT, 6), "źródło / cel"), (("dot", NODE, NODE_RADIUS), "odwiedzony"),
-             (("ring",), "w kolejce"), (("dot", CHECK, NODE_RADIUS), "bieżący"),
-             (("dot", UNVISITED, NODE_RADIUS), "nieodwiedzony")],
-            [(("line", CHECK, 2), "sprawdzane łącza"), (("line", TREE, 3), "drzewo ścieżek"),
-             (("line", ROUTE, 3), "trasa"), (("line", OLD_ROUTE, 6), "trasa sprzed awarii"),
-             (("cross",), "awaria")],
-        ])
-
-    # --- ACO ------------------------------------------------------------------------------------
-
-    def draw_aco(self, surface, tick):
-        sim, pos = self.sim, self.pos_right
-        frame = sim.frames[tick.aco_frame]
-        self.draw_base(surface, pos)
-        if tick.phase == "after":
-            self.draw_edges(surface, pos, path_edges(sim.frames_before()[-1].best_path), OLD_ROUTE, 6)
-        for edge, trail in sorted(self.scale.trails(frame).items(), key=lambda item: item[1]):
             u, v = tuple(edge)
-            pygame.draw.line(surface, pheromone_color(self.scale.position(trail)), pos[u], pos[v], PHEROMONE_WIDTH)
-        self.draw_edges(surface, pos, path_edges(frame.best_path), ROUTE, 3)
-        if tick.phase == "after":
-            self.draw_failure(surface, pos)
-        for n in sim.graph:
-            if n not in (sim.source, sim.target):
-                pygame.draw.aacircle(surface, NODE, pos[n], NODE_RADIUS)
-        self.draw_endpoints(surface, pos)
+            thick(surface, lerp(PHEROMONE_LOW, PHEROMONE_HIGH, t ** 0.6), pos[u], pos[v],
+                  max(2, round((2 + 6 * t) * s)))
 
-        total = sim.num_iterations if frame.phase == "before" else sim.reroute_iterations
-        subtitle = f"{PHASE_NAMES[tick.phase]}, iteracja {frame.iteration}/{total}"
-        p = sim.aco_params
-        detail = (f"α = {number(p['alpha'])}   β = {number(p['beta'])}   ρ = {number(p['rho'])}   "
-                  f"Q = {number(p['q'])}   mrówki × iteracje: {sim.num_ants} × {sim.num_iterations}, "
-                  f"po awarii {sim.reroute_ants} × {sim.reroute_iterations} (z feromonami)")
-        self.draw_header(surface, self.right, "ACO", subtitle, detail)
-        self.draw_legend(surface, self.right, [
-            [(("dot", TEXT, 6), "źródło / cel"), (("dot", NODE, NODE_RADIUS), "węzeł"),
-             (("gradient",), ""), (("line", EDGE, 2), "brak feromonu")],
-            [(("line", ROUTE, 3), "najlepsza dotąd trasa"), (("line", OLD_ROUTE, 6), "trasa sprzed awarii"),
-             (("cross",), "awaria")],
-        ])
+    def draw_optimum(self, surface, pos, path):
+        s = self.layout.scale
+        for a, b in path_edges(path):
+            p, q = offset(pos[a], pos[b], 6 * s)
+            dashed(surface, DIJKSTRA, p, q, max(2, round(3 * s)), round(10 * s), round(6 * s))
 
-    # --- wykres zbieżności ----------------------------------------------------------------------
+    def draw_route(self, surface, pos, path, color=ROUTE, width=5):
+        s = self.layout.scale
+        for a, b in path_edges(path):
+            thick(surface, PAGE, pos[a], pos[b], round((width + 4) * s))
+        for a, b in path_edges(path):
+            thick(surface, color, pos[a], pos[b], round(width * s))
 
-    def dijkstra_done(self, tick, phase):
-        if phase == "before" and tick.phase == "after":
-            return True
-        return tick.phase == phase and tick.dijkstra_step == len(self.sim.trace(phase).steps) - 1
+    def draw_previous(self, surface, pos, path):
+        s = self.layout.scale
+        for a, b in path_edges(path):
+            dashed(surface, INK2, pos[a], pos[b], max(1, round(2 * s)), round(3 * s), round(5 * s))
 
-    def draw_chart(self, surface, tick):
-        sim, rect = self.sim, self.chart
-        pygame.draw.rect(surface, BORDER, rect, 1, border_radius=6)
-        text(surface, self.fonts.title, "ACO: najlepszy koszt trasy [ms]", (rect.x + 14, rect.y + 12))
-
-        plot = pygame.Rect(rect.x + 60, rect.y + 46, rect.width - 80, rect.height - 78)
-        n_total = sim.num_iterations + (sim.reroute_iterations if sim.dijkstra_after is not None else 0)
-        costs = [f.best_cost for f in sim.frames if f.best_cost is not None]
-        for trace in (sim.dijkstra_before, sim.dijkstra_after):
-            if trace is not None and trace.path is not None:
-                costs.append(trace.cost)
-        low, high = min(costs) * 0.95, max(costs) * 1.05
-
-        def to_xy(iteration, cost):
-            return (plot.x + (iteration / n_total) * plot.width,
-                    plot.bottom - (cost - low) / (high - low) * plot.height)
-
-        for k in range(4):
-            cost = low + (high - low) * k / 3
-            _, y = to_xy(0, cost)
-            pygame.draw.line(surface, BORDER, (plot.x, y), (plot.right, y))
-            text(surface, self.fonts.small, f"{cost:.1f}", (plot.x - 8, y), MUTED, anchor="midright")
-        pygame.draw.line(surface, MUTED, plot.bottomleft, plot.bottomright)
-        for iteration in sorted({0, sim.num_iterations, n_total}):
-            x, _ = to_xy(iteration, low)
-            text(surface, self.fonts.small, str(iteration), (x, plot.bottom + 4), MUTED, anchor="midtop")
-        # podpis na środku dłuższej fazy, żeby nie nachodził na liczbę iteracji przed awarią
-        longer = (0, sim.num_iterations) if 2 * sim.num_iterations >= n_total else (sim.num_iterations, n_total)
-        text(surface, self.fonts.small, "iteracja", (to_xy(sum(longer) / 2, low)[0], plot.bottom + 4), MUTED, anchor="midtop")
-
-        if self.dijkstra_done(tick, "before"):
-            dashed_line(surface, CHECK, to_xy(0, sim.dijkstra_before.cost),
-                        to_xy(sim.num_iterations, sim.dijkstra_before.cost))
-        if tick.phase == "after":
-            x, _ = to_xy(sim.num_iterations, low)
-            pygame.draw.line(surface, FAIL, (x, plot.y), (x, plot.bottom), 2)
-            if self.dijkstra_done(tick, "after") and sim.dijkstra_after.path is not None:
-                dashed_line(surface, CHECK, to_xy(sim.num_iterations, sim.dijkstra_after.cost),
-                            to_xy(n_total, sim.dijkstra_after.cost))
-
-        for phase in ("before", "after"):
-            offset = 0 if phase == "before" else sim.num_iterations
-            points = [to_xy(offset + f.iteration, f.best_cost) for f in sim.frames[:tick.aco_frame + 1]
-                      if f.phase == phase and f.best_cost is not None]
-            if len(points) > 1:
-                pygame.draw.lines(surface, ACO_LINE, False, points, 2)
-            if points and phase == tick.phase:
-                pygame.draw.aacircle(surface, ACO_LINE, points[-1], 4)
-
-        x = rect.right - 14
-        legend = text(surface, self.fonts.small, "awaria", (x, rect.y + 15), MUTED, anchor="topright")
-        pygame.draw.line(surface, FAIL, (legend.x - 12, legend.y + 1), (legend.x - 12, legend.bottom - 1), 2)
-        legend = text(surface, self.fonts.small, "Dijkstra (optimum)", (legend.x - 26, rect.y + 15), MUTED,
-                      anchor="topright")
-        dashed_line(surface, CHECK, (legend.x - 26, legend.centery), (legend.x - 6, legend.centery))
-        legend = text(surface, self.fonts.small, "ACO", (legend.x - 40, rect.y + 15), MUTED, anchor="topright")
-        pygame.draw.line(surface, ACO_LINE, (legend.x - 26, legend.centery), (legend.x - 6, legend.centery), 2)
-
-    # --- tabela ---------------------------------------------------------------------------------
-
-    def table_rows(self, tick):
-        """(nazwa, wartości) dla Dijkstry i ACO w obu fazach, tak jak widać je w bieżącym ticku."""
-        sim = self.sim
-        rows = []
-        for phase in ("before", "after"):
-            name = PHASE_NAMES[phase]
-            trace = sim.trace(phase)
-            if trace is None or (phase == "after" and tick.phase == "before"):
-                rows += [(f"Dijkstra, {name}", None), (f"ACO, {name}", None)]
+    def draw_ants(self, surface, pos, walks, progress):
+        """progress None: całe ścieżki tej iteracji (pauza). 0..1: mrówki w drodze (interpolacja ścieżek)."""
+        s = self.layout.scale
+        self.overlay.fill((0, 0, 0, 0))
+        for walk, reached in walks:
+            points = [pos[n] for n in walk]
+            if len(points) < 2:
                 continue
-            current = phase == tick.phase
-            step = tick.dijkstra_step if current else len(trace.steps) - 1
-            frame = sim.frames[tick.aco_frame] if current else sim.frames_before()[-1]
-            optimal = trace.cost if trace.path is not None else None
+            hops = len(points) - 1
+            end = hops if progress is None else progress * hops
+            whole = int(end)
+            for a, b in zip(points[:whole], points[1:whole + 1]):
+                pygame.draw.line(self.overlay, (*ANT, 120 if reached else 70), a, b, max(1, round(2 * s)))
+            if progress is not None:
+                head = points[min(whole, hops)]
+                if whole < hops:
+                    frac = end - whole
+                    a, b = points[whole], points[whole + 1]
+                    head = (a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac)
+                    pygame.draw.line(self.overlay, (*ANT, 120), a, head, max(1, round(2 * s)))
+                pygame.draw.circle(self.overlay, (*ANT, 255 if reached or whole < hops else 120), head,
+                                   max(2, round(3.5 * s)))
+        surface.blit(self.overlay, (0, 0))
 
-            # Dijkstra nie ma wyniku częściowego: koszt, skoki i czas dopiero po dojściu do celu.
-            # ACO pokazuje najlepszą dotąd znalezioną trasę i iterację, w której ją znalazło.
-            if self.dijkstra_done(tick, phase):
-                rows.append((f"Dijkstra, {name}", self.values(trace.path, optimal, None, step,
-                                                              None, f"{trace.time:.3f}")))
+    def draw_nodes(self, surface, pos, phase, highlight=None):
+        s = self.layout.scale
+        r = max(2, round((3 if len(self.sim.graph) > 60 else 4) * s))
+        dead = set(phase.failed_nodes)
+        for n in self.sim.graph:
+            if n in (self.sim.source, self.sim.target) or n in dead:
+                continue
+            color = highlight(n) if highlight else NODE
+            pygame.draw.circle(surface, color, pos[n], r)
+
+    def endpoint_box(self, pos, rect, node, image):
+        """Miejsce etykiety S/T: ta sama strona we wszystkich fazach, z dala od awarii i innych węzłów."""
+        key = (node, tuple(rect), self.zoom)
+        if key not in self._label_sides:
+            s = self.layout.scale
+            p = pos[node]
+            last = self.sim.phases[-1]
+            avoid = [self.failure_point(pos[u], pos[v], (u, v)) for u, v in last.failed_edges
+                     if u in pos and v in pos]
+            avoid += [pos[n] for n in last.failed_nodes if n in pos]
+            others = [q for n, q in pos.items() if n != node and abs(q[0] - p[0]) < 300 and abs(q[1] - p[1]) < 60]
+            best = None
+            for rank, side in enumerate(("right", "left", "above", "below")):
+                box = image.get_rect().inflate(round(12 * s), round(4 * s))
+                gap = 18 * s
+                if side == "right":
+                    box.midleft = (p[0] + gap, p[1])
+                elif side == "left":
+                    box.midright = (p[0] - gap, p[1])
+                elif side == "above":
+                    box.midbottom = (p[0], p[1] - gap)
+                else:
+                    box.midtop = (p[0], p[1] + gap)
+                hidden = box.clamp(rect) != box
+                area = box.inflate(round(16 * s), round(16 * s))
+                score = (10 * sum(area.collidepoint(q) for q in avoid) + sum(box.collidepoint(q) for q in others)
+                         + 100 * hidden + rank * 0.1)
+                if best is None or score < best[0]:
+                    best = (score, side)
+            self._label_sides[key] = best[1]
+        return self._label_sides[key]
+
+    def draw_endpoints(self, surface, pos, rect):
+        s = self.layout.scale
+        for node, tag in ((self.sim.source, "S"), (self.sim.target, "T")):
+            p = pos[node]
+            pygame.draw.circle(surface, PAGE, p, round(15 * s))
+            pygame.draw.circle(surface, INK, p, round(12 * s))
+            text(surface, self.fonts.badge, tag, p, PAGE, "center")
+            image = self.fonts.text.render(self.label(node), True, INK)
+            box = image.get_rect().inflate(round(12 * s), round(4 * s))
+            side, gap = self.endpoint_box(pos, rect, node, image), 18 * s
+            if side == "right":
+                box.midleft = (p[0] + gap, p[1])
+            elif side == "left":
+                box.midright = (p[0] - gap, p[1])
+            elif side == "above":
+                box.midbottom = (p[0], p[1] - gap)
             else:
-                rows.append((f"Dijkstra, {name}", self.values(None, None, None, step, None, None)))
-            limit = sim.num_iterations if phase == "before" else sim.reroute_iterations
-            rows.append((f"ACO, {name}", self.values(frame.best_path, frame.best_cost, optimal,
-                                                     frame.stable_iteration, limit, f"{frame.time_ms:.1f}" if frame.best_path is not None else None)))
-        return rows
+                box.midtop = (p[0], p[1] + gap)
+            box.clamp_ip(rect)
+            pygame.draw.rect(surface, PAGE, box, border_radius=round(6 * s))
+            surface.blit(image, image.get_rect(center=box.center))
 
-    @staticmethod
-    def values(path, cost, optimal, steps, limit, time_text):
-        """Wartości kolumn; brak wyniku = kreska. optimal=None: bez porównania z optimum (Dijkstra)."""
-        found = path is not None and cost is not None
-        gap = relative_cost_gap(cost, optimal) if found else None
-        return [f"{cost:.2f}" if found else "–",
-                "–" if gap is None else f"{gap:+.1f}%",
-                str(route_hops(path)) if found else "–",
-                "–" if steps is None else str(steps),
-                "–" if limit is None else str(limit),
-                time_text or "–"]
+    # --- panele grafu -----------------------------------------------------------------------------
 
-    def draw_table(self, surface, tick):
-        rect = self.table
-        pygame.draw.rect(surface, BORDER, rect, 1, border_radius=6)
-        text(surface, self.fonts.title, "Statystyki", (rect.x + 14, rect.y + 12))
-
-        columns = [("", 14, "topleft"), ("koszt [ms]", 236, "topright"), ("vs optimum", 322, "topright"),
-                   ("skoki", 370, "topright"), ("kroki / it.", 442, "topright"), ("maks. it.", 510, "topright"),
-                   ("czas [ms]", rect.width - 14, "topright")]
-        y = rect.y + 44
-        for name, x, anchor in columns:
-            text(surface, self.fonts.small, name, (rect.x + x, y), MUTED, anchor=anchor)
-        y += 22
-        pygame.draw.line(surface, BORDER, (rect.x + 14, y - 4), (rect.right - 14, y - 4))
-
-        for name, values in self.table_rows(tick):
-            text(surface, self.fonts.text, name, (rect.x + 14, y))
-            for value, (_, x, anchor) in zip(values or ["–"] * 6, columns[1:]):
-                text(surface, self.fonts.text, value, (rect.x + x, y), anchor=anchor)
-            y += 24
-
-        # Zdanie pod tabelą (komentarz do bieżącego stanu), na razie wyłączone:
-        # note = self.note(tick)
-        # if note:
-        #     text(surface, self.fonts.small, note, (rect.x + 14, rect.bottom - 26), MUTED)
-
-    def note(self, tick):
+    def draw_aco(self, surface, rect, tick, progress):
         sim = self.sim
-        if sim.failed_element is None:
-            return "Na trasach nie ma elementu do uszkodzenia, scenariusz bez awarii."
-        if tick.phase != "after":
-            return "Kroki: Dijkstra = węzły zdjęte z kolejki, ACO = iteracja, w której znaleziono trasę."
-        if sim.dijkstra_after.path is None:
-            return "Awaria odcięła cel od źródła, żaden algorytm nie ma trasy."
-        frame = sim.frames[tick.aco_frame]
-        if frame.route_survived:
-            return "Trasa ACO sprzed awarii przetrwała i jest tańsza od wyniku po awarii."
-        iteration = sim.adaptation_iteration()
-        if iteration is not None and frame.iteration >= iteration:
-            return f"ACO w granicach 5% od optimum po {iteration}. iteracji po awarii."
-        return ""
+        phase_index, iteration = sim.ticks[tick]
+        phase = sim.phases[phase_index]
+        frame = phase.frames[iteration]
+        pos = self.positions(rect)
+        surface.set_clip(rect)
+        self.draw_base(surface, pos, phase)
+        self.draw_pheromone(surface, pos, phase, frame)
+        if phase_index > 0:
+            self.draw_previous(surface, pos, sim.phases[phase_index - 1].final.best_path)
+        if progress is not None:
+            self.draw_ants(surface, pos, phase.frames[iteration + 1].walks, progress)
+        elif frame.walks:
+            self.draw_ants(surface, pos, frame.walks, None)
+        self.draw_optimum(surface, pos, phase.optimum.path)
+        self.draw_route(surface, pos, frame.best_path)
+        self.draw_nodes(surface, pos, phase)
+        self.draw_failures(surface, pos, phase)        # krzyżyki łączy przy S/T są odsunięte od końców
+        self.draw_endpoints(surface, pos, rect)
+        surface.set_clip(None)
+        if self.zoom:
+            image = self.fonts.small.render("przybliżenie (Z: cała sieć)", True, INK3)
+            box = image.get_rect(topright=(rect.right - 8, rect.y + 4)).inflate(12, 4)
+            pygame.draw.rect(surface, SURFACE, box, border_radius=6)
+            surface.blit(image, image.get_rect(center=box.center))
 
-    # --- całość ---------------------------------------------------------------------------------
+    def dijkstra_step(self, phase, iteration):
+        steps = phase.optimum.steps
+        return round(iteration / max(phase.iterations, 1) * (len(steps) - 1))
+
+    def draw_dijkstra(self, surface, rect, tick):
+        sim = self.sim
+        phase_index, iteration = sim.ticks[tick]
+        phase = sim.phases[phase_index]
+        pos = self.positions(rect)
+        surface.set_clip(rect)
+        index = self.dijkstra_step(phase, iteration)
+        step = phase.optimum.steps[index]
+        done = index == len(phase.optimum.steps) - 1
+        self.draw_base(surface, pos, phase)
+        s = self.layout.scale
+        for a, b in step.tree:
+            pygame.draw.line(surface, DIJKSTRA_SOFT, pos[a], pos[b], max(2, round(3 * s)))
+        if done:
+            self.draw_route(surface, pos, phase.optimum.path, DIJKSTRA, 4)
+        else:
+            for a, b in step.checked:
+                pygame.draw.line(surface, DIJKSTRA, pos[a], pos[b], max(2, round(2 * s)))
+
+        def color(n):
+            if n == step.current and not done:
+                return INK
+            if n in step.visited:
+                return DIJKSTRA
+            if n in step.frontier:
+                return (120, 170, 230)
+            return (90, 90, 96)
+        self.draw_nodes(surface, pos, phase, color)
+        self.draw_failures(surface, pos, phase)
+        self.draw_endpoints(surface, pos, rect)
+        surface.set_clip(None)
+        caption = (f"Dijkstra: krok {index} z {len(phase.optimum.steps) - 1}"
+                   + (f" · z kolejki: {self.label(step.current)}" if step.current is not None and not done else "")
+                   + (" · optimum wyznaczone" if done else ""))
+        text(surface, self.fonts.small, caption, (rect.x + 12, rect.bottom - 6), INK2, "bottomleft")
+        pygame.draw.line(surface, BORDER, (rect.right - 1, rect.y + 8), (rect.right - 1, rect.bottom - 8))
+
+    def draw_narration(self, surface, tick):
+        g = self.layout.graph
+        s = self.layout.scale
+        title, body = narrate(self.sim, tick)
+        phase = self.sim.ticks[tick][0]
+        x, y = g.x + round(20 * s), g.y + round(14 * s)
+        color = FAIL if phase > 0 and self.sim.ticks[tick][1] == 0 else INK
+        text(surface, self.fonts.h2, title, (x, y), color)
+        y += self.fonts.h2.get_linesize() + 2
+        for line in wrap(self.fonts.small, body, g.width - round(40 * s))[:3]:
+            text(surface, self.fonts.small, line, (x, y), INK2)
+            y += self.fonts.small.get_linesize()
+
+    def draw_legend(self, surface):
+        g = self.layout.graph
+        s = self.layout.scale
+        x, y = g.x + round(20 * s), g.bottom - self.legend_h // 2
+        items = [("ant", "mrówki"), ("ramp", "feromon"), ("route", "trasa ACO"),
+                 ("opt", "optimum Dijkstry"), ("prev", "trasa sprzed awarii"), ("fail", "awaria")]
+        if self.sim.status == "no_failure":
+            items = items[:4]
+        w = round(28 * s)
+        for kind, label in items:
+            if kind == "ant":
+                pygame.draw.line(surface, lerp(ANT, SURFACE, 0.6), (x, y), (x + w - 8, y), max(1, round(2 * s)))
+                pygame.draw.circle(surface, ANT, (x + w - 6, y), max(2, round(3.5 * s)))
+            elif kind == "ramp":
+                for i in range(w + 12):
+                    pygame.draw.line(surface, lerp(PHEROMONE_LOW, PHEROMONE_HIGH, i / (w + 11)),
+                                     (x + i, y - 5 * s), (x + i, y + 5 * s))
+                x += 12
+            elif kind == "route":
+                thick(surface, ROUTE, (x, y), (x + w, y), round(5 * s))
+            elif kind == "opt":
+                dashed(surface, DIJKSTRA, (x, y), (x + w, y), max(2, round(3 * s)), round(8 * s), round(4 * s))
+            elif kind == "prev":
+                dashed(surface, INK2, (x, y), (x + w, y), max(1, round(2 * s)), round(3 * s), round(4 * s))
+            else:
+                cross(surface, (x + w / 2, y), round(6 * s))
+            r = text(surface, self.fonts.small, label, (x + w + round(8 * s), y), INK2, "midleft")
+            x = r.right + round(22 * s)
+
+    # --- kolumna: etapy, wskaźniki, wykres -------------------------------------------------------
+
+    def draw_rail(self, surface, tick):
+        sim = self.sim
+        rail = self.layout.rail
+        s = self.layout.scale
+        pygame.draw.rect(surface, SURFACE, rail, border_radius=10)
+        x, y = rail.x + round(18 * s), rail.y + round(14 * s)
+        width = rail.width - round(36 * s)
+        phase_index, iteration = sim.ticks[tick]
+        phase = sim.phases[phase_index]
+        frame = phase.frames[iteration]
+
+        text(surface, self.fonts.h2, "Przebieg", (x, y))
+        y += self.fonts.h2.get_linesize() + round(6 * s)
+        for k in range(len(sim.phases)):
+            state = "done" if k < phase_index else ("now" if k == phase_index else "next")
+            color = {"done": INK2, "now": INK, "next": INK3}[state]
+            dot = ACO if state == "now" else (INK2 if state == "done" else BORDER)
+            pygame.draw.circle(surface, dot, (x + 7 * s, y + self.fonts.small.get_linesize() / 2), round(5 * s))
+            title = phase_title(sim, k)
+            line = wrap(self.fonts.small, title, width - round(22 * s))[0]
+            text(surface, self.fonts.small, line, (x + round(22 * s), y), color)
+            y += self.fonts.small.get_linesize()
+            if state == "done" or (state == "now" and iteration == phase.iterations):
+                text(surface, self.fonts.small, f"ACO: {phase_result(sim, k)}", (x + round(22 * s), y), INK3)
+                y += self.fonts.small.get_linesize()
+            y += round(4 * s)
+        if sim.status == "no_failure":
+            for line in wrap(self.fonts.small, "Brak awarii możliwej bez odcięcia celu dla tej pary.", width):
+                text(surface, self.fonts.small, line, (x, y), INK3)
+                y += self.fonts.small.get_linesize()
+        elif sim.status == "no_next_failure":
+            for line in wrap(self.fonts.small, "Sekwencja krótsza: każde kolejne łącze trasy odcinałoby cel.",
+                             width):
+                text(surface, self.fonts.small, line, (x, y), INK3)
+                y += self.fonts.small.get_linesize()
+        y += round(6 * s)
+        pygame.draw.line(surface, BORDER, (x, y), (x + width, y))
+        y += round(12 * s)
+
+        # 1. jakość trasy: modelowane opóźnienie (ms), nie czas obliczeń
+        text(surface, self.fonts.small, "Opóźnienie trasy ACO (model sieci)", (x, y), INK2)
+        y += self.fonts.small.get_linesize()
+        if frame.best_cost is None and iteration == 0:
+            text(surface, self.fonts.big, "–", (x, y))
+        elif frame.best_cost is None:
+            text(surface, self.fonts.big, "brak trasy", (x, y))
+        else:
+            text(surface, self.fonts.big, f"{frame.best_cost:.2f} ms", (x, y))
+        y += self.fonts.big.get_linesize()
+        detail = f"optimum Dijkstry {phase.optimum.cost:.2f} ms"
+        if frame.best_cost is not None:
+            g = gap(frame.best_cost, phase.optimum.cost)
+            detail += f" · +{g:.1f}%" + (" (≤ 5%)" if frame.best_cost <= WITHIN * phase.optimum.cost else "")
+        text(surface, self.fonts.small, detail, (x, y), INK2)
+        y += self.fonts.small.get_linesize() + round(10 * s)
+
+        # 2. iteracja i budżet
+        text(surface, self.fonts.small, "Iteracja / budżet", (x, y), INK2)
+        y += self.fonts.small.get_linesize()
+        text(surface, self.fonts.big, f"{iteration} / {phase.iterations}", (x, y))
+        y += self.fonts.big.get_linesize()
+        ants = f"{phase.ants} mrówek na iterację"
+        if iteration > 0:
+            ants += f" · do celu doszło {frame.reached}"
+        text(surface, self.fonts.small, ants, (x, y), INK2)
+        y += self.fonts.small.get_linesize() + round(10 * s)
+
+        # 3. czas obliczeń: tylko z oficjalnego pomiaru
+        text(surface, self.fonts.small, "Czas obliczeń (oficjalny pomiar)", (x, y), INK2)
+        y += self.fonts.small.get_linesize()
+        times = self.official.times[phase_index] if self.official.times else None
+        if times is None:
+            lines = wrap(self.fonts.small, "brak pomiaru dla tego przebiegu; czas animacji nie jest czasem "
+                                           "obliczeń", width)
+            color = INK3
+        else:
+            stable = "–" if times.stable_ms is None else f"{times.stable_ms:.1f} ms"
+            lines = [f"ACO: końcowa trasa po {stable}", f"cały budżet {times.total_ms:.1f} ms",
+                     f"Dijkstra {times.dijkstra_ms:.3f} ms"]
+            color = INK
+        for line in lines[:3]:
+            text(surface, self.fonts.small, line, (x, y), color)
+            y += self.fonts.small.get_linesize()
+        y += round(10 * s)
+
+        chart = pygame.Rect(x, y, width, rail.bottom - y - round(14 * s))
+        if chart.height > 90 * s:
+            self.draw_chart(surface, chart, phase, iteration)
+
+    def draw_chart(self, surface, rect, phase, iteration):
+        """Odstęp najlepszej trasy od optimum w bieżącej fazie (bez łączenia z innymi fazami)."""
+        s = self.layout.scale
+        text(surface, self.fonts.small, "Odstęp od optimum w tej fazie", rect.topleft, INK2)
+        plot = pygame.Rect(rect.x + round(40 * s), rect.y + self.fonts.small.get_linesize() + round(8 * s),
+                           rect.width - round(46 * s), rect.height - self.fonts.small.get_linesize()
+                           - round(8 * s) - self.fonts.small.get_linesize() - round(4 * s))
+        opt = phase.optimum.cost
+        gaps = [gap(f.best_cost, opt) for f in phase.frames if f.best_cost is not None]
+        top = min(CHART_TOP, max(10.0, math.ceil(max(gaps, default=10) / 5) * 5))
+
+        def to_y(value):
+            return plot.bottom - min(value, top) / top * plot.height
+
+        def to_x(it):
+            return plot.x + it / max(phase.iterations, 1) * plot.width
+
+        pygame.draw.line(surface, BORDER, plot.bottomleft, plot.bottomright)
+        dashed(surface, DIJKSTRA, (plot.x, to_y(0)), (plot.right, to_y(0)), max(2, round(2 * s)), round(7 * s),
+               round(4 * s))
+        dashed(surface, INK3, (plot.x, to_y(5)), (plot.right, to_y(5)), 1, round(3 * s), round(4 * s))
+        text(surface, self.fonts.small, "0%", (plot.x - 6, to_y(0)), DIJKSTRA, "midright")
+        text(surface, self.fonts.small, "5%", (plot.x - 6, to_y(5)), INK3, "midright")
+        text(surface, self.fonts.small, f"{'≥' if max(gaps, default=0) > top else ''}{top:g}%", (plot.x - 6, plot.y),
+             INK3, "midright")
+        points = []
+        for f in phase.frames[1:iteration + 1]:
+            if f.best_cost is None:
+                continue
+            y = to_y(gap(f.best_cost, opt))
+            if points:
+                points.append((to_x(f.iteration), points[-1][1]))
+            points.append((to_x(f.iteration), y))
+        if len(points) == 1:
+            pygame.draw.circle(surface, ACO, points[0], round(3 * s))
+        elif points:
+            pygame.draw.lines(surface, ACO, False, points, max(2, round(3 * s)))
+        cursor = to_x(iteration)
+        pygame.draw.line(surface, INK3, (cursor, plot.y), (cursor, plot.bottom))
+        text(surface, self.fonts.small, "iteracja", (plot.right, plot.bottom + 2), INK3, "topright")
+        text(surface, self.fonts.small, "0", (plot.x, plot.bottom + 2), INK3, "topleft")
+
+    # --- nagłówek ------------------------------------------------------------------------------------
+
+    def subtitle(self):
+        sim = self.sim
+        c = sim.config
+        config = f"ACO α {c['alpha']:g}, β {c['beta']:g}, ρ {c['rho']:g}, Q {c['q']:g}"
+        b = sim.budget
+        budget = f"{b['ants']}×{b['iterations']} przed, {b['reroute_ants']}×{b['reroute_iterations']} po awarii"
+        mode = ("3 kolejne awarie łączy" if sim.n_failures > 1 else
+                ("awaria łącza" if sim.failure_kind == "edge" else "awaria węzła"))
+        pair = f"para walidacyjna {sim.pair_index}" if sim.pair_index is not None else "para spoza walidacji"
+        return f"{mode} · wariant {sim.variant} · {config} · {budget} · seed {sim.seed} · {pair}"
+
+    def draw_header(self, surface):
+        h = self.layout.header
+        sim = self.sim
+        title = f"{sim.topology}: {self.label(sim.source)} → {self.label(sim.target)}"
+        text(surface, self.fonts.title, title, (h.x + 4, h.y))
+        text(surface, self.fonts.small, self.subtitle(), (h.x + 4, h.bottom), INK2, "bottomleft")
+        official = self.official
+        badge = official.label + (" · zgodny z CSV" if official.checked else "")
+        if official.kind == "demo" and official.reasons:
+            badge += ": " + ", ".join(official.reasons)
+        image = self.fonts.badge.render(badge, True, PAGE)
+        rect = image.get_rect().inflate(round(22 * self.layout.scale), round(10 * self.layout.scale))
+        rect.topright = (h.right, h.y)
+        pygame.draw.rect(surface, DEMO if official.kind == "demo" else (205, 205, 210), rect,
+                         border_radius=rect.height // 2)
+        surface.blit(image, image.get_rect(center=rect.center))
 
     def draw(self, surface, player, mouse=(-1, -1)):
-        sim = self.sim
-        tick = sim.ticks[player.index]
-        surface.fill(BG)
-        self.draw_dijkstra(surface, tick)
-        self.draw_aco(surface, tick)
-        self.draw_chart(surface, tick)
-        self.draw_table(surface, tick)
-        self.controls.draw(surface, player, sim.failure_tick(), mouse)
-
-        if sim.failed_element is None:
-            failure = "brak"
-        elif sim.failure_kind == "edge":
-            failure = "łącze {}–{}".format(*sim.failed_element)
-        else:
-            failure = f"węzeł {sim.failed_element}"
-        if sim.failed_element is not None:
-            failure += f" ({FAILURE_SOURCES[sim.failure_source]})"
-        info = (f"{self.topology}   z {self.label(sim.source)} ({sim.source}) do {self.label(sim.target)} "
-                f"({sim.target})   awaria: {failure}")
-        text(surface, self.fonts.small, info, (MARGIN, FOOTER_Y), MUTED)
-        hints = ("spacja: start/pauza   strzałki: krok (przytrzymaj = przewijanie, Shift = 10)   "
-                 "+/-: tempo   F: awaria   Home/End   Esc")
-        text(surface, self.fonts.small, hints, (WIDTH - MARGIN, FOOTER_Y), MUTED, anchor="topright")
+        surface.fill(PAGE)
+        tick = player.index
+        self.draw_header(surface)
+        pygame.draw.rect(surface, SURFACE, self.layout.graph, border_radius=10)
+        self.draw_narration(surface, tick)
+        left, right = self.panels()
+        if left is not None:
+            self.draw_dijkstra(surface, left, tick)
+        self.draw_aco(surface, right, tick, player.progress())
+        self.draw_legend(surface)
+        self.draw_rail(surface, tick)
+        self.controls.draw(surface, player, mouse)
 
 
 # --- pętla -----------------------------------------------------------------------------------------
 
-def handle_key(player, sim, key, mods):
+def handle_key(player, renderer, key, mods):
     if key == pygame.K_SPACE:
         player.toggle()
     elif key in (pygame.K_LEFT, pygame.K_RIGHT):
@@ -680,38 +891,48 @@ def handle_key(player, sim, key, mods):
         player.seek(0)
     elif key == pygame.K_END:
         player.seek(player.last)
-    elif key == pygame.K_f and sim.failure_tick() is not None:
-        player.playing = False
-        player.seek(sim.failure_tick())
+    elif key == pygame.K_PAGEDOWN:
+        player.seek_phase(player.phase() + 1)
+    elif key == pygame.K_PAGEUP:
+        player.seek_phase(player.phase() - (0 if player.sim.ticks[player.index][1] else 1))
+    elif key in (pygame.K_0, pygame.K_1, pygame.K_2, pygame.K_3):
+        player.seek_phase(key - pygame.K_0)
+    elif key == pygame.K_f:
+        player.next_failure()
+    elif key == pygame.K_d:
+        renderer.split = not renderer.split
+    elif key == pygame.K_z:
+        renderer.zoom = not renderer.zoom
     elif key == pygame.K_r:
         player.seek(0)
         player.playing = True
 
 
-def handle_button(player, name):
-    if name == "start":
+def handle_button(player, name_):
+    if name_ == "start":
         player.seek(0)
-    elif name == "back":
+    elif name_ == "back":
         player.press_step(-1)
-    elif name == "play":
+    elif name_ == "play":
         player.toggle()
-    elif name == "forward":
+    elif name_ == "forward":
         player.press_step(1)
-    elif name == "end":
+    elif name_ == "end":
         player.seek(player.last)
-    elif name == "slower":
+    elif name_ == "slower":
         player.change_speed(-1)
-    elif name == "faster":
+    elif name_ == "faster":
         player.change_speed(1)
 
 
-def run(sim, topology, speed=None):
+def run(sim, size=DEFAULT_SIZE, speed=None, play=False):
     pygame.init()
-    screen = pygame.display.set_mode((WIDTH, HEIGHT))
-    pygame.display.set_caption(f"Dijkstra vs ACO: {topology}")
-    renderer = Renderer(sim, topology)
+    screen = pygame.display.set_mode(size)
+    pygame.display.set_caption(f"ACO: {sim.topology}")
+    renderer = Renderer(sim, size)
     controls = renderer.controls
-    player = Player(sim.ticks)
+    player = Player(sim)
+    player.playing = play
     if speed is not None:
         player.speed_index = min(range(len(SPEEDS)), key=lambda i: abs(SPEEDS[i] - speed))
     clock = pygame.time.Clock()
@@ -724,7 +945,7 @@ def run(sim, topology, speed=None):
             if event.type == pygame.QUIT or (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
                 running = False
             elif event.type == pygame.KEYDOWN:
-                handle_key(player, sim, event.key, event.mod)
+                handle_key(player, renderer, event.key, event.mod)
             elif event.type == pygame.KEYUP and event.key in (pygame.K_LEFT, pygame.K_RIGHT):
                 player.release_step()
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:

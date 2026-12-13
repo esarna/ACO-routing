@@ -1,25 +1,39 @@
-"""Przebieg jednego scenariusza awarii rozpisany na kroki obu algorytmów. Nie zależy od pygame.
+"""Przebieg demonstracji rozpisany na iteracje ACO, zgodnie z protokołem eksperymentów C-E. Nie zależy od pygame.
 
-- Dijkstra: jeden krok = zdjęcie jednego węzła z kolejki i sprawdzenie jego łączy. Ślad liczy
-  dijkstra_trace(), czyli kopia src/algorithms/dijkstra/dijkstra.py zapisująca stan po każdym kroku.
-  Trasa, koszt i czas w tabeli pochodzą z oryginalnej dijkstra().
-- ACO: jeden krok = jedna iteracja (find_route(..., num_iterations=1)). Feromony i numer iteracji
-  zostają w obiekcie StableAntColony, więc wynik jest taki sam jak w src/simulation.py: run_scenario().
-- Oś czasu (ticks): w każdej fazie oba algorytmy robią po jednym kroku na tick. Ten, który skończy
-  wcześniej, stoi na swoim ostatnim kroku. Krok 0 / iteracja 0 to stan początkowy fazy (Dijkstra:
-  w kolejce tylko źródło; ACO: feromony przed wyjściem mrówek).
+Fazy: 0 = przed awarią, k = po awarii k. Awaria pojedyncza (łącze albo węzeł) to scenariusz walidacji etapu C
+(build_scenarios: element trasy Dijkstry, niezależny od ACO, nie odcina celu). Trzy awarie to sekwencja
+etapu E (failure_sequence: kumulujące się łącza). Dijkstra liczy optimum od nowa w każdej fazie.
+
+ACO (AntColonyRouteFinder, bez zmian w algorytmie):
+- przed awarią: AntColonyRouteFinder(graf, seed), budżet przed awarią,
+- warm: obiekt z seedem 1000 + seed i kopią feromonów z treningu; w fazie k losowanie Random(1000 * k + seed),
+  reroute() na grafie po awariach 1..k (feromon uszkodzonych elementów znika, reszta zostaje),
+- cold: w fazie k nowy obiekt AntColonyRouteFinder(graf po awariach, seed=1000 * k + seed).
+Żaden wariant nie dostaje z urzędu poprzedniej trasy: najlepsza trasa fazy to najlepsza trasa znaleziona
+w tej fazie. Jedna klatka = jedna iteracja (find_route(..., 1)); wynik jest taki sam jak jedno wywołanie na
+cały budżet (test_stepping_reproduces_experiment_rows). Czasów z tego przebiegu nie pokazujemy jako czasu
+obliczeń: krokowe wywołania i zapis ścieżek dokładają narzut.
+
+Ścieżki mrówek zapisuje RecordingColony: na czas budowy jednej ścieżki podstawia graf, który notuje węzły,
+z których mrówka wybierała następny krok. Losowanie, kolejność operacji i feromon są te same
+(test_recording_does_not_change_results).
 """
 import heapq
 import math
-from dataclasses import dataclass
+import random
+from dataclasses import dataclass, field
 
 import networkx as nx
 
+from src.algorithms.aco.aco import AntColonyRouteFinder
 from src.algorithms.dijkstra.dijkstra import dijkstra
-from src.metrics import adaptation_iteration
-from src.simulation import StableAntColony, apply_failure, choose_failed_element
+from src.experiments.aco_multi_failure import FINAL_CONFIG, failure_sequence
+from src.experiments.aco_parameters import FAILURE_SEED, build_scenarios
+from src.experiments.aco_tuning import PRE_ANTS, PRE_ITERATIONS, REROUTE_ANTS, REROUTE_ITERATIONS
+from src.simulation import graph_after_failure
 
-ACO_DEFAULTS = {"alpha": 1.0, "beta": 2.0, "rho": 0.1, "q": 100.0}
+RESEARCH_BUDGET = {"ants": PRE_ANTS, "iterations": PRE_ITERATIONS,
+                   "reroute_ants": REROUTE_ANTS, "reroute_iterations": REROUTE_ITERATIONS}
 
 
 @dataclass
@@ -37,67 +51,76 @@ class DijkstraTrace:
     steps: list
     path: list | None
     cost: float
-    time: float                # czas oryginalnej dijkstra() w ms
+    time: float                # czas oryginalnej dijkstra() w ms (pojedynczy pomiar, nie oficjalny)
 
 
 @dataclass
 class Frame:
-    phase: str                 # "before" albo "after"
-    iteration: int             # numer iteracji w fazie; 0 = stan przed pierwszą iteracją
-    pheromones: dict           # frozenset({u, v}) -> feromon na łączu
-    best_path: list | None     # najlepsza dotąd trasa ACO w tej fazie
+    phase: int                 # 0 = przed awarią, k = po awarii k
+    iteration: int             # 0 = stan na początku fazy, przed pierwszą iteracją
+    pheromones: dict           # frozenset({u, v}) -> feromon na działającym łączu
+    walks: tuple               # ścieżki mrówek tej iteracji: (węzły, czy doszła do celu)
+    best_path: list | None     # najlepsza trasa znaleziona w tej fazie do tej iteracji
     best_cost: float | None
-    time_ms: float             # czas ACO w tej fazie do ostatniej jak dotąd zmiany najlepszej trasy
-    stable_iteration: int | None = None   # iteracja, w której ta trasa została znaleziona
-    route_survived: bool = False
+    best_iteration: int | None # iteracja, w której ją znaleziono
+
+    @property
+    def reached(self):
+        return sum(ok for _, ok in self.walks)
+
+    @property
+    def improved(self):
+        return self.iteration > 0 and self.best_iteration == self.iteration
 
 
 @dataclass
-class Tick:
-    phase: str
-    dijkstra_step: int         # indeks w trace.steps danej fazy
-    aco_frame: int             # indeks w Simulation.frames
+class Phase:
+    index: int
+    graph: object              # graf po awariach 1..k (dla k = 0 graf wyjściowy)
+    failed_edges: tuple        # wszystkie uszkodzone łącza do tej fazy
+    failed_nodes: tuple
+    new_failure: object        # element uszkodzony na początku tej fazy (None w fazie 0)
+    optimum: DijkstraTrace
+    ants: int
+    iterations: int
+    rng_seed: int              # seed losowania ACO w tej fazie
+    baseline: dict             # feromon początkowy po parowaniu do początku fazy (bez śladów mrówek)
+    frames: list = field(default_factory=list)
+
+    @property
+    def final(self):
+        return self.frames[-1]
 
 
 @dataclass
 class Simulation:
+    topology: str
     graph: nx.Graph
     source: str
     target: str
-    failure_kind: str
-    failed_element: object
-    failure_source: str | None # "common", "aco" albo "dijkstra", patrz choose_failed_element()
-    failed_graph: object
-    dijkstra_before: DijkstraTrace
-    dijkstra_after: DijkstraTrace | None
-    frames: list
-    ticks: list
-    aco_params: dict
-    num_ants: int
-    num_iterations: int
-    reroute_ants: int
-    reroute_iterations: int
+    pair_index: int | None     # numer pary walidacyjnej (None: para spoza walidacji)
+    failure_kind: str          # "edge" albo "node"
+    n_failures: int
+    variant: str               # "warm" albo "cold"
+    seed: int
+    config: dict
+    budget: dict
+    phases: list
+    status: str                # "complete", "no_failure" albo "no_next_failure"
+    ticks: list = field(default_factory=list)   # (faza, iteracja) po kolei
 
-    def frames_before(self):
-        return [f for f in self.frames if f.phase == "before"]
+    def __post_init__(self):
+        self.ticks = [(p.index, f.iteration) for p in self.phases for f in p.frames]
 
-    def frames_after(self):
-        return [f for f in self.frames if f.phase == "after"]
+    def frame(self, tick):
+        phase, iteration = self.ticks[tick]
+        return self.phases[phase].frames[iteration]
 
-    def trace(self, phase):
-        return self.dijkstra_before if phase == "before" else self.dijkstra_after
+    def phase_start(self, phase):
+        return self.ticks.index((phase, 0))
 
-    def failure_tick(self):
-        """Indeks pierwszego ticku po awarii albo None, jeśli awarii nie ma."""
-        return next((i for i, tick in enumerate(self.ticks) if tick.phase == "after"), None)
-
-    def adaptation_iteration(self):
-        """Pierwsza iteracja po awarii, w której ACO jest w granicach 5% od optimum."""
-        if self.dijkstra_after is None or self.dijkstra_after.path is None:
-            return None
-        history = [{"iteration": f.iteration - 1, "best_cost": f.best_cost}
-                   for f in self.frames_after() if f.iteration > 0]
-        return adaptation_iteration(history, self.dijkstra_after.cost)
+    def research_config(self):
+        return self.config == FINAL_CONFIG and self.budget == RESEARCH_BUDGET
 
 
 def dijkstra_trace(graph, source, target, weight="weight"):
@@ -134,73 +157,141 @@ def dijkstra_trace(graph, source, target, weight="weight"):
     return DijkstraTrace(steps, result.path, result.cost, result.time)
 
 
-def pheromone_snapshot(aco):
-    return {frozenset((u, v)): aco.pheromones[(u, v)] for u, v in aco.graph.edges()}
+class _WalkLog:
+    """Graf widziany przez jedną mrówkę: przekazuje wszystko dalej i notuje węzły, z których wybierała krok."""
+
+    def __init__(self, graph, walk):
+        self._graph, self._walk = graph, walk
+
+    def __len__(self):
+        return len(self._graph)
+
+    def __getitem__(self, node):
+        return self._graph[node]
+
+    def neighbors(self, node):
+        self._walk.append(node)
+        return self._graph.neighbors(node)
 
 
-def run_phase(aco, phase, source, target, num_ants, num_iterations, first_step, initial_pheromones):
-    frames = [Frame(phase, 0, initial_pheromones, None, None, 0.0)]
-    best_path, best_cost, total_time, stable_time = None, math.inf, 0.0, 0.0
-    stable_iteration = None
-    for i in range(num_iterations):
-        step = first_step if i == 0 else aco.find_route
-        result = step(source, target, num_ants=num_ants, num_iterations=1)
-        total_time += result.time
+class RecordingColony(AntColonyRouteFinder):
+    """AntColonyRouteFinder, który zapisuje ścieżkę każdej mrówki (także tej, która utknęła)."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.walks = []
+
+    def _construct_ant_path(self, start, target):
+        graph, walk = self.graph, []
+        self.graph = _WalkLog(graph, walk)
+        try:
+            path = super()._construct_ant_path(start, target)
+        finally:
+            self.graph = graph
+        self.walks.append((tuple(path) if path is not None else tuple(walk), path is not None))
+        return path
+
+
+def snapshot(pheromones, graph):
+    return {frozenset((u, v)): pheromones[(u, v)] for u, v in graph.edges()}
+
+
+def run_phase(colony, phase, source, target, first_step):
+    """Iteracje jednej fazy; first_step wykonuje pierwszą (find_route albo reroute)."""
+    best_path, best_cost, best_iteration = None, math.inf, None
+    for i in range(1, phase.iterations + 1):
+        colony.walks = []
+        step = first_step if i == 1 else colony.find_route
+        result = step(source, target, phase.ants, 1)
         if result.path is not None and result.cost < best_cost:
-            best_path, best_cost, stable_time = result.path, result.cost, total_time
-            stable_iteration = i + 1
-        frames.append(Frame(phase, i + 1, pheromone_snapshot(aco), best_path,
-                            None if best_path is None else best_cost, stable_time, stable_iteration))
-    return frames
+            best_path, best_cost, best_iteration = result.path, result.cost, i
+        phase.frames.append(Frame(phase.index, i, snapshot(colony.pheromones, colony.graph), tuple(colony.walks),
+                                  best_path, None if best_path is None else best_cost, best_iteration))
 
 
-def build_ticks(phases):
-    ticks = []
-    offset = 0
-    for phase, trace, frames in phases:
-        for i in range(max(len(trace.steps), len(frames))):
-            ticks.append(Tick(phase, min(i, len(trace.steps) - 1), offset + min(i, len(frames) - 1)))
-        offset += len(frames)
-    return ticks
+def failures_for(graph, topology, source, target, pair_index, pairs, failure_kind, n_failures):
+    """[(uszkodzone łącza, uszkodzone węzły, nowy element)] dla faz 1..n i status. Bez udziału ACO.
+
+    Para walidacyjna (pair_index) dostaje dokładnie scenariusz z eksperymentu (seed awarii = numer pary).
+    Para spoza walidacji: ta sama reguła z seedem awarii pary nr 0.
+    """
+    index = 0 if pair_index is None else pair_index
+    if n_failures == 1:
+        scenario_pairs = [(source, target)] if pair_index is None else pairs
+        if scenario_pairs[index] != (source, target):
+            raise ValueError("para nie odpowiada numerowi pary walidacyjnej")
+        scenarios, _ = build_scenarios(graph, topology, len(scenario_pairs), failure_kinds=(failure_kind,),
+                                       pairs=scenario_pairs)
+        own = [s for s in scenarios if (s["source"], s["target"]) == (source, target)]
+        if not own:
+            return [], "no_failure"
+        element = own[0]["failed_element"]
+        if failure_kind == "edge":
+            return [((tuple(element),), (), tuple(element))], "complete"
+        return [((), (element,), element)], "complete"
+    if failure_kind != "edge":
+        raise ValueError("sekwencja awarii obejmuje tylko łącza (jak w etapie E)")
+    phases, status = failure_sequence(graph, source, target, FAILURE_SEED + index, n_failures)
+    result = [(p["failed_edges"], (), p["failed_edge"]) for p in phases[1:]]
+    return result, (status if result else "no_failure")
 
 
-def simulate(graph, source, target, failure_kind, seed, aco_params=None,
-             num_ants=20, num_iterations=50, reroute_ants=10, reroute_iterations=10):
-    params = {**ACO_DEFAULTS, **(aco_params or {})}
-    dijkstra_before = dijkstra_trace(graph, source, target)
-    aco = StableAntColony(graph, seed=seed, **params)
-    before = run_phase(aco, "before", source, target, num_ants, num_iterations, aco.find_route,
-                       pheromone_snapshot(aco))
-    phases = [("before", dijkstra_before, before)]
-    frames = list(before)
+def simulate(topology, graph, source, target, pair_index=None, pairs=None, failure_kind="edge", n_failures=1,
+             variant="warm", seed=0, config=None, budget=None):
+    """Cały przebieg demonstracji. pairs: pary walidacyjne (potrzebne, gdy pair_index nie jest None)."""
+    config = {**FINAL_CONFIG, **(config or {})}
+    budget = {**RESEARCH_BUDGET, **(budget or {})}
+    if variant not in ("warm", "cold"):
+        raise ValueError(f"nieznany wariant {variant}")
+    failures, status = failures_for(graph, topology, source, target, pair_index, pairs, failure_kind, n_failures)
+    kept = 1 - config["rho"]
 
-    failed_element, failure_source = choose_failed_element(dijkstra_before.path, before[-1].best_path,
-                                                           failure_kind, seed)
-    failed_graph = None
-    dijkstra_after = None
-    if failed_element is not None:
-        failed_graph = apply_failure(graph, failure_kind, failed_element)
-        dijkstra_after = dijkstra_trace(failed_graph, source, target)
+    trained = RecordingColony(graph, seed=seed, **config)
+    initial = dict(trained.pheromones)
+    phase0 = Phase(0, graph, (), (), None, dijkstra_trace(graph, source, target), budget["ants"],
+                   budget["iterations"], seed, snapshot(initial, graph))
+    phase0.frames.append(Frame(0, 0, snapshot(initial, graph), (), None, None, None))
+    run_phase(trained, phase0, source, target, trained.find_route)
+    phases = [phase0]
 
-        def reroute(s, t, num_ants, num_iterations):
-            return aco.reroute(failed_graph, s, t, num_ants=num_ants, num_iterations=num_iterations)
+    warm, elapsed = None, budget["iterations"]
+    for k, (failed_edges, failed_nodes, element) in enumerate(failures, start=1):
+        view = graph_after_failure(graph, failed_edges=list(failed_edges), failed_nodes=list(failed_nodes))
+        rng_seed = 1000 * k + seed
+        if variant == "warm":
+            if warm is None:
+                warm = RecordingColony(graph, seed=1000 + seed, **config)
+                warm.pheromones = dict(trained.pheromones)
+            warm.rng = random.Random(rng_seed)
+            colony = warm
+            # stan tuż po awarii: reroute() usuwa feromon uszkodzonych elementów, reszta zostaje
+            start = snapshot(warm.pheromones, view)
+            baseline = {e: tau * kept ** elapsed for e, tau in snapshot(initial, view).items()}
 
-        # stan tuż po awarii: feromony sprzed awarii bez uszkodzonych łączy (tak robi reroute())
-        surviving = {e: tau for e, tau in before[-1].pheromones.items() if failed_graph.has_edge(*e)}
-        after = run_phase(aco, "after", source, target, reroute_ants, reroute_iterations, reroute, surviving)
+            def first_step(s, t, ants, iterations, colony=warm, view=view):
+                return colony.reroute(view, s, t, ants, iterations)
+        else:
+            colony = RecordingColony(view, seed=rng_seed, **config)
+            start = snapshot(colony.pheromones, view)
+            baseline = dict(start)
+            first_step = colony.find_route
+        phase = Phase(k, view, tuple(failed_edges), tuple(failed_nodes), element,
+                      dijkstra_trace(view, source, target), budget["reroute_ants"], budget["reroute_iterations"],
+                      rng_seed, baseline)
+        phase.frames.append(Frame(k, 0, start, (), None, None, None))
+        run_phase(colony, phase, source, target, first_step)
+        phases.append(phase)
+        elapsed += phase.iterations
 
-        # jak w run_scenario(): stara trasa ACO zostaje, jeśli przetrwała awarię i jest tańsza
-        old_path = before[-1].best_path
-        if old_path is not None and nx.is_path(failed_graph, old_path):
-            surviving_cost = nx.path_weight(failed_graph, old_path, "weight")
-            for frame in after[1:]:
-                if frame.best_cost is None or surviving_cost < frame.best_cost:
-                    frame.best_path, frame.best_cost = old_path, surviving_cost
-                    frame.time_ms, frame.stable_iteration, frame.route_survived = 0.0, 0, True
-        phases.append(("after", dijkstra_after, after))
-        frames += after
+    return Simulation(topology, graph, source, target, pair_index, failure_kind, n_failures, variant, seed, config,
+                      budget, phases, status)
 
-    return Simulation(graph, source, target, failure_kind, failed_element, failure_source,
-                      failed_graph,
-                      dijkstra_before, dijkstra_after, frames, build_ticks(phases), params,
-                      num_ants, num_iterations, reroute_ants, reroute_iterations)
+
+def trails(phase, frame, rho):
+    """Feromon zostawiony przez mrówki: wartość na łączu minus wyparowany feromon początkowy."""
+    remaining = (1 - rho) ** frame.iteration
+    return {e: max(0.0, tau - phase.baseline[e] * remaining) for e, tau in frame.pheromones.items()}
+
+
+def route_survives(path, graph):
+    return path is not None and nx.is_path(graph, path)

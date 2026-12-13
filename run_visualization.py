@@ -1,54 +1,99 @@
-"""Wizualizacja jednego scenariusza awarii: Dijkstra i ACO obok siebie (pygame).
+"""Demonstracja ACO na rzeczywistej topologii: eksploracja, awaria, adaptacja, porównanie z Dijkstrą (pygame).
 
-    python run_visualization.py Geant2010 0 20 --failure edge
-    python run_visualization.py Geant2010 16 25 --failure node --seed 1
-    python run_visualization.py Deltacom --ants 40 --beta 4 --rho 0.3
+    python run_visualization.py Ans --pair 0                              # jedna awaria łącza
+    python run_visualization.py Geant2010 --pair 1 --failures 3           # trzy kolejne awarie łączy
+    python run_visualization.py Geant2010 --pair 1 --failure node         # awaria węzła
+    python run_visualization.py Deltacom --pair 0 --variant cold          # wariant cold
+    python run_visualization.py Ans 0 7 --alpha 2 --q 100                 # własna para i parametry: demonstracja
     python run_visualization.py --help
+
+Domyślnie: konfiguracja badawcza (alpha 0.5, beta 0.5, rho 0.1, Q 0.01), budżety 20x50 przed i 10x50 po
+awarii, para walidacyjna nr 0. Awaria jest wybierana tak jak w eksperymentach (trasa Dijkstry, niezależnie od
+ACO). Przebieg zgodny z eksperymentem jest oznaczony w nagłówku i sprawdzany z CSV; każdy inny to demonstracja.
 """
 import argparse
-import random
 
+from src.config import TOPOLOGIES
+from src.experiments.aco_multi_failure import FINAL_CONFIG, N_PAIRS, N_TUNING_PAIRS
+from src.experiments.aco_tuning import split_pairs
 from src.structures_and_data.topology import load_topology
-from src.visualization.app import SPEEDS, run
-from src.visualization.frames import simulate
+from src.visualization.app import DEFAULT_SIZE, SPEEDS, run
+from src.visualization.frames import RESEARCH_BUDGET, simulate
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Wizualizacja: Dijkstra i ACO przed i po awarii")
-    parser.add_argument("topology", nargs="?", default="Geant2010", help="nazwa topologii z data/raw/")
-    parser.add_argument("source", nargs="?", help="id węzła źródłowego (bez niego para jest losowana)")
-    parser.add_argument("target", nargs="?", help="id węzła docelowego")
-    parser.add_argument("--failure", choices=["edge", "node"], default="edge",
-                        help="awaria łącza albo węzła wspólnego dla obu tras,"
-                             " a jeśli go nie ma, na trasie ACO (domyślnie edge)")
-    parser.add_argument("--seed", type=int, default=0,
-                        help="ziarno: para węzłów, wybór awarii i losowość mrówek (domyślnie 0)")
-    parser.add_argument("--speed", type=float, default=10.0,
-                        help=f"kroki na sekundę na starcie, zaokrąglane do {SPEEDS} (domyślnie 10)")
+def parse_size(value):
+    try:
+        width, height = (int(x) for x in value.lower().split("x"))
+    except ValueError:
+        raise argparse.ArgumentTypeError("rozmiar w postaci SZEROKOŚĆxWYSOKOŚĆ, np. 1600x900") from None
+    return width, height
 
-    aco = parser.add_argument_group("ACO")
-    aco.add_argument("--ants", type=int, default=20, help="mrówki na iterację przed awarią (domyślnie 20)")
-    aco.add_argument("--iterations", type=int, default=50, help="iteracje przed awarią (domyślnie 50)")
-    aco.add_argument("--reroute-ants", type=int, default=10, help="mrówki na iterację po awarii (domyślnie 10)")
-    aco.add_argument("--reroute-iterations", type=int, default=10, help="iteracje po awarii (domyślnie 10)")
-    aco.add_argument("--alpha", type=float, default=1.0, help="waga feromonu (domyślnie 1)")
-    aco.add_argument("--beta", type=float, default=2.0, help="waga heurystyki 1/opóźnienie (domyślnie 2)")
-    aco.add_argument("--rho", type=float, default=0.1, help="parowanie feromonu na iterację, 0..1 (domyślnie 0.1)")
-    aco.add_argument("--q", type=float, default=100.0, help="ilość feromonu zostawiana przez mrówkę (domyślnie 100)")
-    args = parser.parse_args()
 
+def parser():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("topology", nargs="?", default="Geant2010",
+                   help=f"topologia (eksperymenty: {', '.join(TOPOLOGIES)})")
+    p.add_argument("source", nargs="?", help="id węzła źródłowego (zamiast --pair)")
+    p.add_argument("target", nargs="?", help="id węzła docelowego")
+    p.add_argument("--pair", type=int, default=None,
+                   help=f"numer pary walidacyjnej 0-{N_PAIRS - 1} (domyślnie 0, gdy nie podano węzłów)")
+    p.add_argument("--failure", choices=["edge", "node"], default="edge",
+                   help="awaria łącza albo węzła (domyślnie edge)")
+    p.add_argument("--failures", type=int, choices=[1, 3], default=1, help="1 awaria albo 3 kolejne awarie łączy")
+    p.add_argument("--variant", choices=["warm", "cold"], default="warm",
+                   help="warm: feromon zostaje po awarii, cold: kolonia od nowa (domyślnie warm)")
+    p.add_argument("--seed", type=int, default=0, help="seed ACO (eksperymenty: 0-9, domyślnie 0)")
+    p.add_argument("--speed", type=float, default=None, help=f"iteracje na sekundę, zaokrąglane do {SPEEDS}")
+    p.add_argument("--size", type=parse_size, default=DEFAULT_SIZE, help="rozmiar okna, np. 1600x900")
+    p.add_argument("--play", action="store_true", help="odtwarzanie od razu po starcie")
+
+    aco = p.add_argument_group("ACO (inne niż domyślne = demonstracja, nie wynik eksperymentu)")
+    aco.add_argument("--ants", type=int, default=RESEARCH_BUDGET["ants"], help="mrówki na iterację przed awarią")
+    aco.add_argument("--iterations", type=int, default=RESEARCH_BUDGET["iterations"], help="iteracje przed awarią")
+    aco.add_argument("--reroute-ants", type=int, default=RESEARCH_BUDGET["reroute_ants"],
+                     help="mrówki na iterację po awarii")
+    aco.add_argument("--reroute-iterations", type=int, default=RESEARCH_BUDGET["reroute_iterations"],
+                     help="iteracje po awarii")
+    for key, text in (("alpha", "waga feromonu"), ("beta", "waga heurystyki 1/opóźnienie"),
+                      ("rho", "parowanie feromonu na iterację, 0..1"),
+                      ("q", "ilość feromonu zostawiana przez mrówkę")):
+        aco.add_argument(f"--{key}", type=float, default=FINAL_CONFIG[key],
+                         help=f"{text} (domyślnie {FINAL_CONFIG[key]:g})")
+    return p
+
+
+def build(args, error):
     graph = load_topology(args.topology)
-    if args.source is None or args.target is None:
-        args.source, args.target = random.Random(args.seed).sample(sorted(graph.nodes), 2)
-    for node in (args.source, args.target):
-        if node not in graph:
-            parser.error(f"w topologii {args.topology} nie ma węzła {node} (id od 0 do {len(graph) - 1})")
+    pairs = split_pairs(graph, N_TUNING_PAIRS, N_PAIRS)[1]
+    if (args.source is None) != (args.target is None):
+        error("podaj oba węzły albo żadnego")
+    if args.source is not None:
+        if args.pair is not None:
+            error("podaj --pair albo węzły, nie oba")
+        for node in (args.source, args.target):
+            if node not in graph:
+                error(f"w topologii {args.topology} nie ma węzła {node} (id od 0 do {len(graph) - 1})")
+        pair = (args.source, args.target)
+        index = pairs.index(pair) if pair in pairs else None
+    else:
+        index = 0 if args.pair is None else args.pair
+        if not 0 <= index < len(pairs):
+            error(f"numer pary od 0 do {len(pairs) - 1}")
+        pair = pairs[index]
+    if args.failures > 1 and args.failure != "edge":
+        error("trzy kolejne awarie dotyczą łączy (jak w eksperymencie E)")
+    config = {key: getattr(args, key) for key in ("alpha", "beta", "rho", "q")}
+    budget = {"ants": args.ants, "iterations": args.iterations, "reroute_ants": args.reroute_ants,
+              "reroute_iterations": args.reroute_iterations}
+    return simulate(args.topology, graph, *pair, index, pairs, args.failure, args.failures, args.variant,
+                    args.seed, config, budget)
 
-    sim = simulate(graph, args.source, args.target, args.failure, args.seed,
-                   aco_params={"alpha": args.alpha, "beta": args.beta, "rho": args.rho, "q": args.q},
-                   num_ants=args.ants, num_iterations=args.iterations,
-                   reroute_ants=args.reroute_ants, reroute_iterations=args.reroute_iterations)
-    run(sim, args.topology, speed=args.speed)
+
+def main(argv=None):
+    p = parser()
+    args = p.parse_args(argv)
+    sim = build(args, p.error)
+    run(sim, args.size, args.speed, args.play)
 
 
 if __name__ == "__main__":
