@@ -559,12 +559,334 @@ def value_section(report):
     report.save(fig, "09_oplacalnosc.png", "Opłacalność ACO względem Dijkstry")
 
 
-def analyze(results):
-    out = results / "analysis"
+# --- 8. topologie ----------------------------------------------------------------------------------
+
+SCALING = ["Cogentco", "Kdl"]
+ALL_TOPOLOGIES = [*TOPOLOGIES, *SCALING]
+ALL_COLORS = {**TOPOLOGY_COLORS, "Cogentco": VIOLET, "Kdl": PINK}
+TUNED = "nastrojone ACO"
+
+
+def topology_rows():
+    """Charakterystyka sieci po wczytaniu przez load_topology (i surowego pliku dla hyperedge)."""
+    import networkx as nx
+
+    from src.experiments.aco_multi_failure import N_PAIRS, N_TUNING_PAIRS
+    from src.experiments.aco_tuning import cached_topology, split_pairs
+    from src.structures_and_data.topology import DATA_DIR
+
+    rows = []
+    for topology in ALL_TOPOLOGIES:
+        graph = cached_topology(topology)
+        raw = nx.read_graphml(DATA_DIR / f"{topology}.graphml")
+        weights = np.array([d["weight"] for _, _, d in graph.edges(data=True)])
+        degrees = np.array([d for _, d in graph.degree()])
+        pairs = split_pairs(graph, N_TUNING_PAIRS, N_PAIRS)[1]
+        hops = [len(nx.dijkstra_path(graph, s, t)) - 1 for s, t in pairs]
+        rows.append({
+            "topologia": topology, "węzły": graph.number_of_nodes(), "łącza": graph.number_of_edges(),
+            "gęstość": f"{nx.density(graph):.3f}", "stopień śr. / maks.": f"{degrees.mean():.2f} / {degrees.max()}",
+            "mosty": sum(1 for _ in nx.bridges(graph)),
+            "węzły bez współrzędnych": sum(1 for _, d in graph.nodes(data=True) if d.get("imputed")),
+            "hyperedge": sum(1 for _, d in raw.nodes(data=True) if d.get("hyperedge")),
+            "waga mediana / maks. [ms]": f"{np.median(weights):.2f} / {weights.max():.2f}",
+            "skoki optimum (pary walid.) mediana / maks.": f"{np.median(hops):g} / {max(hops)}",
+        })
+    return rows
+
+
+def topology_section(report):
+    report.add("## 8. Topologie\n",
+               "Wszystkie sieci po przetworzeniu przez `load_topology` (graf prosty, spójny, wagi w ms). "
+               "Cogentco i Kdl są używane tylko w teście skalowalności (punkt 11).\n",
+               md_table(topology_rows()))
+
+
+# --- 9. jakość nastrojonego ACO --------------------------------------------------------------------
+
+def ecdf(ax, ratios, total, **style):
+    """Dystrybuanta odchylenia od optimum; mianownik to wszystkie przebiegi (brak trasy obniża krzywą)."""
+    gaps = np.sort(100 * (ratios.dropna().to_numpy() - 1))
+    share = np.arange(1, len(gaps) + 1) / total
+    ax.step(np.concatenate([[-1], gaps, [1e6]]), np.concatenate([[0], share, [share[-1] if len(share) else 0]]),
+            where="post", **style)
+
+
+def quality_section(report):
+    raw = report.read("aco_tuning_validation.csv")
+    if raw is None:
+        return
+    tuned = raw[raw["role"] == TUNED]
+    rows = []
+    for topology in TOPOLOGIES:
+        part = tuned[tuned["topology"] == topology]
+        for phase, name in PHASES.items():
+            group = part[part["phase"] == phase]
+            kinds = [("wszystkie", group)] if phase == "before" else [
+                ("wszystkie", group), *((FAILURES[k], group[group["failure_kind"] == k]) for k in FAILURES)]
+            for kind, g in kinds:
+                mean, low, high = bootstrap_mean(g, "within_5")
+                found = g[g["found"]]
+                rows.append({"topologia": topology, "faza": name, "awaria": kind if phase != "before" else "–",
+                             "n": len(g), "trasa": pct(g["found"].mean()), "optimum": pct(g["optimal"].mean()),
+                             "within_5 [95% CI]": f"{pct(mean)} [{pct(low)}; {pct(high)}]",
+                             "mediana / 95. centyl kosztu": f"{found['cost_ratio'].median():.3f} / "
+                                                            f"{found['cost_ratio'].quantile(0.95):.3f}"})
+    edge_node = []
+    for topology in TOPOLOGIES:
+        part = tuned[(tuned["topology"] == topology) & (tuned["phase"] == "after_warm")]
+        edge, node = part[part["failure_kind"] == "edge"], part[part["failure_kind"] == "node"]
+        both = edge.merge(node[[*CLUSTER, "seed", "within_5"]], on=[*CLUSTER, "seed"], suffixes=("", "_node"))
+        both["difference"] = both["within_5"].astype(float) - both["within_5_node"].astype(float)
+        edge_node.append({"topologia": topology, "par z obiema awariami": both[CLUSTER].drop_duplicates().shape[0],
+                          "łącze − węzeł (warm, te same pary i seedy)": points(bootstrap_mean(both, "difference"))})
+    report.add("## 9. Nastrojone ACO na parach walidacyjnych\n",
+               "Konfiguracja α=0,5, β=0,5, ρ=0,1, Q=0,01, budżet 20×50 przed awarią i 10×50 po niej. "
+               "Koszt to koszt trasy ACO podzielony przez optimum Dijkstry na tym samym grafie (mediana i 95. centyl "
+               "tylko z przebiegów z trasą).\n", md_table(rows),
+               "Awaria łącza a awaria węzła: różnica na tych samych parach i seedach (w parze, w której są oba "
+               "scenariusze). Awaria węzła usuwa kilka łączy naraz, więc nowa trasa bywa dłuższa.\n",
+               md_table(edge_node))
+
+    fig, axes = panels(3, width=4.4, sharey=True)
+    for ax, phase in zip(axes[0], PHASES):
+        for topology in TOPOLOGIES:
+            group = tuned[(tuned["topology"] == topology) & (tuned["phase"] == phase)]
+            ecdf(ax, group["cost_ratio"], len(group), color=TOPOLOGY_COLORS[topology], label=topology)
+        ax.axvline(5, color=MUTED, linewidth=1, linestyle="--")
+        ax.text(5.6, 0.04, "5%", color=MUTED)
+        ax.set(xlim=(-0.5, 40), ylim=(0, 1.02), title=PHASES[phase], xlabel="odchylenie trasy ACO od optimum [%]")
+    percent_axis(axes[0, 0].yaxis)
+    axes[0, 0].set_ylabel("odsetek wszystkich przebiegów")
+    axes[0, 2].legend(loc="lower right")
+    finish(fig, "Nastrojone ACO: rozkład odchylenia od optimum (walidacja, brak trasy obniża krzywą)")
+    report.save(fig, "10_jakosc_nastrojonego_aco.png", "Rozkład odchylenia od optimum")
+
+
+# --- 10. trzy kolejne awarie i liczebność kolonii --------------------------------------------------
+
+def multi_failure_section(report):
+    raw = report.read("aco_multi_failure_raw.csv")
+    if raw is None:
+        return
+    keys = [*CLUSTER, "seed", "failure_number"]
+    start = raw[raw["failure_number"] == 0].drop_duplicates(CLUSTER).set_index(CLUSTER)["optimal_cost"]
+    raw = raw.assign(optimal_growth=raw["optimal_cost"] / start.reindex(
+        pd.MultiIndex.from_frame(raw[CLUSTER])).to_numpy())
+    rows = []
+    fig, axes = panels(len(TOPOLOGIES), width=4.3, sharey=True)
+    for ax, topology in zip(axes[0], TOPOLOGIES):
+        part = raw[raw["topology"] == topology]
+        for variant, color, shift in (("warm", ORANGE, -0.08), ("cold", BLUE, 0.08)):
+            xs, stats = [], []
+            for k in range(4):
+                group = part[(part["failure_number"] == k) & (part["variant"] == ("before" if k == 0 else variant))]
+                xs.append(k + (shift if k else 0))
+                stats.append(bootstrap_mean(group, "within_5"))
+            mean, low, high = np.array(stats).T
+            ax.errorbar(xs, mean, yerr=[mean - low, high - mean], color=color, marker="o", markersize=6,
+                        elinewidth=1.2, capsize=0, label=variant)
+        for k in range(1, 4):
+            group = part[part["failure_number"] == k]
+            warm, cold = group[group["variant"] == "warm"], group[group["variant"] == "cold"]
+            row = {"topologia": topology, "awaria": k, "sekwencje": warm[CLUSTER].drop_duplicates().shape[0],
+                   "optimum / optimum przed awarią": f"{group['optimal_growth'].median():.2f}",
+                   "skoki optimum (mediana)": f"{group['optimal_hops'].median():g}"}
+            for name, g in (("warm", warm), ("cold", cold)):
+                mean, low, high = bootstrap_mean(g, "within_5")
+                row[f"within_5 {name}"] = f"{pct(mean)} [{pct(low)}; {pct(high)}]"
+            row["warm − cold"] = points(paired_difference(warm, cold, keys))
+            rows.append(row)
+        ax.set(title=topology, xlabel="awaria w sekwencji (0 = przed)", ylim=(0, 1.02))
+        ax.set_xticks(range(4), ["przed", "1", "2", "3"])
+        ax.grid(axis="x", visible=False)
+    percent_axis(axes[0, 0].yaxis)
+    axes[0, 0].set_ylabel("within_5")
+    axes[0, 0].legend(loc="lower left")
+    finish(fig, "Trzy kolejne awarie łączy: jakość trasy ACO po każdej awarii (95% CI)")
+    report.add("## 10. Trzy kolejne awarie łączy\n",
+               "Każda awaria trafia w łącze aktualnej trasy Dijkstry (bez łączy odcinających cel). Warm zachowuje "
+               "feromon z poprzedniej fazy, cold zaczyna od zera. Budżet po każdej awarii 10×50.\n", md_table(rows))
+    report.save(fig, "11_kolejne_awarie.png", "Trzy kolejne awarie")
+
+
+def colony_section(report):
+    raw = report.read("aco_colony_raw.csv")
+    if raw is None:
+        return
+    keys = [*CLUSTER, "seed", "failure_kind"]
+    size_runs = [(5, 50), (10, 50), (20, 50), (40, 50)]
+    fixed = [(5, 100), (10, 50), (20, 25), (50, 10)]
+    variant = {"warm": lambda a, i: f"pre20x50|warm{a}x{i}", "cold": lambda a, i: f"cold{a}x{i}"}
+    rows = []
+    fig, axes = panels(2, width=5.6, sharey=True)
+    for ax, runs, title, label in ((axes[0, 0], size_runs, "mrówki po awarii (50 iteracji)", "mrówki na iterację"),
+                                   (axes[0, 1], fixed, "stały budżet 500 konstrukcji tras",
+                                    "mrówki × iteracje")):
+        ticks = [f"{a}×{i}" for a, i in runs]
+        for topology in TOPOLOGIES:
+            part = raw[raw["topology"] == topology]
+            for name, style in (("warm", "-"), ("cold", ":")):
+                stats = [bootstrap_mean(part[part["variant"] == variant[name](a, i)], "within_5") for a, i in runs]
+                mean = [m for m, _, _ in stats]
+                ax.plot(range(len(runs)), mean, linestyle=style, marker="o", markersize=5,
+                        color=TOPOLOGY_COLORS[topology], label=f"{topology}, {name}")
+        ax.set(title=title, xlabel=label, ylim=(0.4, 1.02))
+        ax.set_xticks(range(len(runs)), ticks)
+        ax.grid(axis="x", visible=False)
+    for topology in TOPOLOGIES:
+        part = raw[raw["topology"] == topology]
+        for name in ("warm", "cold"):
+            reference = part[part["variant"] == variant[name](10, 50)]
+            for a, i in dict.fromkeys(size_runs + fixed):
+                group = part[part["variant"] == variant[name](a, i)]
+                mean, low, high = bootstrap_mean(group, "within_5")
+                rows.append({"topologia": topology, "wariant": name, "budżet po awarii": f"{a}×{i}",
+                             "konstrukcje": a * i, "within_5 [95% CI]": f"{pct(mean)} [{pct(low)}; {pct(high)}]",
+                             "względem 10×50": "ref." if (a, i) == (10, 50)
+                             else points(paired_difference(group, reference, keys))})
+    percent_axis(axes[0, 0].yaxis)
+    axes[0, 0].set_ylabel("within_5 po awarii")
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="outside lower center", ncols=6)
+    finish(fig, "Liczebność kolonii i podział budżetu po awarii (warm: linia ciągła, cold: kropkowana)")
+    report.add("## 11. Liczebność kolonii i stały budżet\n",
+               "Przed awarią zawsze 20×50. Różnice względem 10×50 na tych samych przebiegach (para, seed, awaria).\n",
+               md_table(rows))
+    report.save(fig, "12_kolonia_i_budzet.png", "Liczebność kolonii i podział budżetu")
+
+
+# --- 12. skalowalność ------------------------------------------------------------------------------
+
+BUDGET_NAMES = {"ref": "20×50 / 10×50", "x4": "40×100 / 20×100"}
+
+
+def scaling_runs(report):
+    """Przebiegi nastrojonego ACO z budżetem referencyjnym ze wszystkich pięciu sieci (wspólne kolumny)."""
+    validation, scaling = report.read("aco_tuning_validation.csv"), report.read("aco_scaling_raw.csv")
+    if validation is None or scaling is None:
+        return None, None
+    small = validation[validation["role"] == TUNED].assign(budget="ref")
+    columns = ["topology", *CLUSTER, "seed", "phase", "failure_kind", "budget", "optimal_hops", "found",
+               "within_5", "cost_ratio"]
+    return pd.concat([small[columns], scaling[columns]], ignore_index=True), scaling
+
+
+def scaling_section(report):
+    runs, scaling = scaling_runs(report)
+    if runs is None:
+        return
+    keys = [*CLUSTER, "seed", "phase", "failure_kind"]
+    rows = []
+    for topology in SCALING:
+        part = scaling[scaling["topology"] == topology]
+        for phase, name in PHASES.items():
+            ref = part[(part["budget"] == "ref") & (part["phase"] == phase)]
+            for budget in BUDGET_NAMES:
+                g = part[(part["budget"] == budget) & (part["phase"] == phase)]
+                mean, low, high = bootstrap_mean(g, "within_5")
+                rows.append({"topologia": topology, "faza": name, "budżet": BUDGET_NAMES[budget], "n": len(g),
+                             "trasa": pct(g["found"].mean()),
+                             "within_5 [95% CI]": f"{pct(mean)} [{pct(low)}; {pct(high)}]",
+                             "mediana kosztu": f"{g['cost_ratio'].median():.3f}",
+                             "x4 − ref": "ref." if budget == "ref" else points(paired_difference(g, ref, keys))})
+    report.add("## 12. Skalowalność: Cogentco i Kdl\n",
+               "Te same reguły co w walidacji (30 par, seedy 0–9, awaria łącza i węzła z trasy Dijkstry), "
+               "konfiguracja bez ponownego strojenia. Budżet referencyjny jak w walidacji i zwiększony 4×.\n",
+               md_table(rows))
+
+    # wrażliwość na węzły hyperedge: źródło/cel, wnętrze trasy optymalnej, uszkodzony element
+    hyper = []
+    for topology in SCALING:
+        part = scaling[(scaling["topology"] == topology) & (scaling["budget"] == "ref")]
+        on_path = part["optimal_path_hyperedges"].fillna(0) > 0
+        failed = part["failed_hyperedge"].fillna(False).astype(bool)
+        endpoint = part["endpoint_hyperedge"].astype(bool)
+        for name, mask in (("wszystkie przebiegi", pd.Series(True, index=part.index)),
+                           ("bez hyperedge jako źródła lub celu", ~endpoint),
+                           ("bez hyperedge na trasie optymalnej", ~on_path),
+                           ("bez awarii hyperedge", ~failed),
+                           ("bez żadnego z powyższych", ~endpoint & ~on_path & ~failed)):
+            g = part[mask]
+            mean, low, high = bootstrap_mean(g, "within_5")
+            hyper.append({"topologia": topology, "podzbiór": name, "przebiegi": len(g),
+                          "par": g[CLUSTER].drop_duplicates().shape[0],
+                          "within_5 [95% CI]": f"{pct(mean)} [{pct(low)}; {pct(high)}]"})
+    report.add("### Wrażliwość na węzły hyperedge (budżet referencyjny, wszystkie fazy)\n", md_table(hyper))
+
+    times = []
+    for topology in SCALING:
+        for budget in BUDGET_NAMES:
+            for phase, name in PHASES.items():
+                g = scaling[(scaling["topology"] == topology) & (scaling["budget"] == budget)
+                            & (scaling["phase"] == phase)]
+                dij = g["dijkstra_time_ms"].median()
+                times.append({"topologia": topology, "budżet": BUDGET_NAMES[budget], "faza": name,
+                              "Dijkstra [ms]": f"{dij:.3f}",
+                              "pierwsza trasa [ms]": f"{g['first_route_time_ms'].median():.2f}",
+                              "do 5% [ms]*": f"{g['adaptation_time_ms'].median():.2f}",
+                              "cały budżet [ms]": f"{g['total_time_ms'].median():.1f}",
+                              "budżet / Dijkstra": f"{g['total_time_ms'].median() / dij:.0f}×"})
+    report.add("### Czas obliczeń (mediany, serwer, jeden proces)\n", md_table(times),
+               "\\* tylko przebiegi, które osiągnęły trasę do 5% od optimum.\n")
+
+    fig, axes = panels(2, width=5.8, sharey=True)
+    edges, labels = [0, 2, 4, 7, 11, 16, 24, 99], ["1–2", "3–4", "5–7", "8–11", "12–16", "17–24", "25+"]
+    runs["bin"] = pd.cut(runs["optimal_hops"], edges, labels=labels)
+    for ax, phase in zip(axes[0], ("before", "after_warm")):
+        for topology in ALL_TOPOLOGIES:
+            part = runs[(runs["topology"] == topology) & (runs["phase"] == phase) & (runs["budget"] == "ref")]
+            groups = [(label, g) for label, g in part.groupby("bin", observed=True) if len(g) >= 20]
+            xs = [labels.index(label) for label, _ in groups]
+            ax.plot(xs, [g["within_5"].mean() for _, g in groups], marker="o", markersize=5,
+                    color=ALL_COLORS[topology], label=topology)
+        ax.set(title=PHASES[phase], xlabel="liczba skoków trasy optymalnej", ylim=(0, 1.02))
+        ax.set_xticks(range(len(labels)), labels)
+        ax.grid(axis="x", visible=False)
+    percent_axis(axes[0, 0].yaxis)
+    axes[0, 0].set_ylabel("within_5 (budżet referencyjny)")
+    axes[0, 1].legend(loc="upper right")
+    finish(fig, "Jakość ACO a długość trasy optymalnej w pięciu sieciach (grupy z co najmniej 20 przebiegami)")
+    report.save(fig, "13_skalowanie_dlugosc_trasy.png", "within_5 a liczba skoków w pięciu sieciach")
+
+    timing = report.read("aco_colony_time.csv")
+    if timing is None:
+        return
+    small = timing[timing["variant"].isin(["pre20x50", "pre20x50|warm10x50"])].assign(budget="ref")
+    small["phase"] = small["phase"].where(small["phase"] == "before", "after_warm")
+    both = pd.concat([small, scaling[scaling["phase"].isin(["before", "after_warm"])]], ignore_index=True)
+    nodes = {row["topologia"]: row["węzły"] for row in topology_rows()}
+    fig, axes = panels(2, width=5.8, sharey=True)
+    for ax, phase in zip(axes[0], ("before", "after_warm")):
+        part = both[both["phase"] == phase]
+        series = [("Dijkstra", VIOLET, "o", lambda g: g["dijkstra_time_ms"], "ref"),
+                  ("ACO: pierwsza trasa", AQUA, "^", lambda g: g["first_route_time_ms"], "ref"),
+                  ("ACO: cały budżet (ref.)", ORANGE, "s", lambda g: g["total_time_ms"], "ref"),
+                  ("ACO: cały budżet (×4)", ORANGE, "D", lambda g: g["total_time_ms"], "x4")]
+        for name, color, marker, column, budget in series:
+            xs, ys = [], []
+            for topology in ALL_TOPOLOGIES:
+                g = part[(part["topology"] == topology) & (part["budget"] == budget)]
+                if len(g):
+                    xs.append(nodes[topology])
+                    ys.append(column(g).median())
+            ax.plot(xs, ys, marker=marker, color=color, linestyle="-" if budget == "ref" else "--", label=name)
+        ax.set(title=PHASES[phase], xscale="log", yscale="log", xlabel="sieć i liczba węzłów (skala log)")
+        ax.set_xticks([nodes[t] for t in ALL_TOPOLOGIES], [f"{t}\n{nodes[t]}" for t in ALL_TOPOLOGIES],
+                      fontsize=8)
+        ax.minorticks_off()
+    axes[0, 0].set_ylabel("mediana czasu [ms], skala log")
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="outside lower center", ncols=4)
+    finish(fig, "Czas obliczeń a rozmiar sieci (serwer, jeden proces)")
+    report.save(fig, "14_skalowanie_czas.png", "Czas a rozmiar sieci")
+
+
+def analyze(results, out=None):
+    out = out or results / "analysis"
     out.mkdir(parents=True, exist_ok=True)
     report = Report(results, out)
     for section in (baseline_section, memory_section, parameters_section, grid_section,
-                    validation_section, time_section, value_section):
+                    validation_section, time_section, value_section, topology_section, quality_section,
+                    multi_failure_section, colony_section, scaling_section):
         section(report)
     (out / "raport.md").write_text("\n".join(report.lines), encoding="utf-8")
     print(f"  {out / 'raport.md'}")
@@ -575,4 +897,6 @@ def analyze(results):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Wykresy i raport z wyników eksperymentów")
     parser.add_argument("--results", type=Path, default=Path("results"))
-    analyze(parser.parse_args().results)
+    parser.add_argument("--out", type=Path, default=None, help="katalog wykresów (domyślnie RESULTS/analysis)")
+    args = parser.parse_args()
+    analyze(args.results, args.out)
