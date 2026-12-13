@@ -5,6 +5,7 @@
     python run_experiments.py --only tuning analysis
     python run_experiments.py --quick               # szybka próba strojenia, zapis do results/quick/
     python run_experiments.py --only tuning --workers 2 --resume   # wznowienie przerwanego strojenia
+    python run_experiments.py --only multi_failure --workers 6     # trzy kolejne awarie (nastrojone ACO)
 """
 import argparse
 import subprocess
@@ -23,6 +24,8 @@ EXPERIMENTS = {
     "parameters": ("aco_parameters", ["aco_parameters_raw_{}.csv"], "zmiana jednego parametru naraz"),
     "tuning": ("aco_tuning", [f"aco_tuning_{name}.csv" for name in ("grid", "ranking", "validation", "time")],
                "siatka parametrów, walidacja na nowych parach, czas"),
+    "multi_failure": ("aco_multi_failure", ["aco_multi_failure_raw.csv"],
+                      "trzy kolejne awarie łączy: Dijkstra, ACO warm i cold"),
     "analysis": ("analysis", [], "wykresy i raport"),
 }
 
@@ -40,16 +43,16 @@ def run_module(module, *args):
 
 
 def main():
-    steps = "\n".join(f"  {name:<11} {description}" for name, (_, _, description) in EXPERIMENTS.items())
+    steps = "\n".join(f"  {name:<14} {description}" for name, (_, _, description) in EXPERIMENTS.items())
     parser = argparse.ArgumentParser(description="Uruchamia eksperymenty i analizę", epilog=f"kroki:\n{steps}",
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--only", nargs="+", choices=EXPERIMENTS, metavar="KROK", help="tylko wybrane kroki")
     parser.add_argument("--skip-existing", action="store_true",
                         help="pomija kroki, których wszystkie pliki już są (nie sprawdza, czy kod się zmienił)")
     parser.add_argument("--quick", action="store_true", help="tylko szybka próba strojenia z analizą")
-    parser.add_argument("--workers", type=int, help="liczba procesów w kroku tuning (domyślnie 1)")
+    parser.add_argument("--workers", type=int, help="liczba procesów w krokach tuning i multi_failure (domyślnie 1)")
     parser.add_argument("--resume", action="store_true",
-                        help="krok tuning: pomija zapisane, kompletne i zgodne części (results/aco_tuning_parts/)")
+                        help="kroki tuning i multi_failure: pomija zapisane, kompletne i zgodne części")
     args = parser.parse_args()
     if args.quick and (args.only or args.skip_existing):
         parser.error("--quick nie łączy się z --only ani --skip-existing")
@@ -67,7 +70,7 @@ def main():
         if args.skip_existing and is_done(patterns):
             print(f"Pomijam {name}: wyniki już są w results/")
             continue
-        run_module(module, *(workers if name == "tuning" else []))
+        run_module(module, *(workers if name in ("tuning", "multi_failure") else []))
 
 
 if __name__ == "__main__":
