@@ -226,3 +226,11 @@ __marimo__/
 # Wyniki eksperymentow (generowane lokalnie)
 results/
 /results_stare/
+
+# LaTeX
+*.aux
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz

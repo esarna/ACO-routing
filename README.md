@@ -18,6 +18,8 @@ Sprawdzamy koszt znalezionych tras, czas obliczeń i reakcję na awarię łącza
 | Strojenie ACO: siatka parametrów i walidacja na nowych parach | `src/experiments/aco_tuning.py` |
 | Trzy kolejne awarie łączy (nastrojone ACO, warm i cold) | `src/experiments/aco_multi_failure.py` |
 | Liczebność kolonii i podział budżetu po awarii | `src/experiments/aco_colony.py` |
+| Skalowalność na większych sieciach (Cogentco, Kdl) | `src/experiments/aco_scaling.py` |
+| Dokumentacja końcowa | `doc.tex`, `doc.pdf` |
 | Uruchamianie eksperymentów, wykresy i raport | `run_experiments.py`, `src/experiments/analysis.py` |
 | Symulator awarii łącza lub węzła (Dijkstra i ACO przed i po awarii) | `src/simulation.py`, `run_simulation.py` |
 | Wizualizacja przebiegu ACO z awariami (pygame) | `src/visualization/`, `run_visualization.py` |
@@ -98,7 +100,11 @@ python run_visualization.py Geant2010 --pair 1 --failure node    # awaria węzł
 python run_visualization.py Geant2010 --pair 1 --failures 3      # trzy kolejne awarie
 python run_visualization.py Deltacom --pair 1 --variant cold     # wariant cold
 python run_visualization.py --help                               # wszystkie opcje
+python run_visualization.py Geant2010 --pair 1 --at 1:6 --screenshot zrzut.png   # zrzut PNG bez okna
 ```
+
+`--at FAZA[:ITERACJA]` wybiera klatkę zrzutu, `--dijkstra` dokłada panel Dijkstry. Zrzuty użyte w dokumentacji
+są w `analysis/zrzuty/`.
 
 Sterowanie: spacja (start/pauza), strzałki w lewo i prawo (krok, przytrzymanie przewija), w górę i w dół
 (tempo), Home/End, F (następna awaria), PageUp/PageDown (fazy), D (panel z przebiegiem Dijkstry),
@@ -127,7 +133,9 @@ python -m src.experiments.aco_parameters      # jeden parametr naraz
 python -m src.experiments.aco_tuning          # siatka, walidacja i czas (wiele procesów)
 python -m src.experiments.aco_multi_failure   # trzy kolejne awarie łączy
 python -m src.experiments.aco_colony          # liczebność kolonii i podział budżetu
+python -m src.experiments.aco_scaling         # Cogentco i Kdl, dwa budżety (ok. 15 min, jeden proces)
 python -m src.experiments.analysis            # wykresy i raport z gotowych wyników
+python -m src.experiments.analysis --out analysis   # wersja dołączona do repozytorium i dokumentacji
 ```
 
 ### Testy
@@ -160,6 +168,8 @@ run_aco.py                  jedna trasa ACO (wywołuje src/algorithms/aco/__main
 run_simulation.py           jeden scenariusz awarii: Dijkstra i ACO przed i po awarii
 run_visualization.py        demonstracja ACO z awariami w oknie pygame (DEMO.md)
 run_experiments.py          uruchamia eksperymenty po kolei, a na końcu analizę
+doc.tex, doc.pdf            dokumentacja końcowa (pdflatex, rysunki z analysis/)
+analysis/                   wykresy i raport.md z pełnych wyników, zrzuty wizualizacji w analysis/zrzuty/
 
 data/raw/                   topologie z Topology Zoo (.graphml)
 data/survey.csv             statystyki wszystkich topologii (wynik src/structures_and_data/survey.py)
@@ -181,6 +191,7 @@ src/experiments/
     aco_tuning.py           siatka alpha × beta × rho × Q, walidacja na nowych parach, pomiar czasu
     aco_multi_failure.py    trzy kolejne awarie łączy, warm i cold
     aco_colony.py           liczba mrówek przed i po awarii, stały budżet konstrukcji
+    aco_scaling.py          skalowalność: Cogentco i Kdl, budżet referencyjny i 4x większy
     analysis.py             wykresy PNG i raport.md z plików CSV
 src/visualization/
     frames.py               przebieg rozpisany na iteracje: ścieżki mrówek, feromon, fazy, ślad Dijkstry
@@ -383,3 +394,19 @@ brak trasy to porażka. Mediana `cost_ratio` pomija przebiegi bez trasy. Zapisuj
 
 `src/experiments/analysis.py` czyta gotowe pliki CSV i tworzy `results/analysis/raport.md` oraz wykresy PNG.
 Przedziały 95% to bootstrap po parach źródło–cel, bo przebiegi tej samej pary są od siebie zależne.
+
+`src/experiments/aco_scaling.py` sprawdza nastrojone ACO (bez ponownego strojenia) na Cogentco (197 węzłów)
+i Kdl (754) według reguł walidacji: 30 par, seedy 0–9, awaria łącza i węzła z trasy Dijkstry, warm i cold.
+Budżet referencyjny to 20×50 przed i 10×50 po awarii, zwiększony 40×100 i 20×100. Obie sieci mają węzły
+typu hyperedge, więc wyniki zapisują też, czy hyperedge jest końcem pary, leży na trasie optymalnej albo uległ
+awarii. Zapisuje `results/aco_scaling_{raw,counts}.csv` i części z manifestami w `results/aco_scaling_parts/`.
+
+## Dokumentacja
+
+`doc.tex` to dokumentacja końcowa. PDF:
+
+```bash
+pdflatex doc.tex && pdflatex doc.tex
+```
+
+Rysunki pochodzą z `analysis/` (`python -m src.experiments.analysis --out analysis`).
