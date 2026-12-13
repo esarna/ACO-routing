@@ -1,0 +1,11 @@
+{
+ "opis": "Wartości odniesienia: optimum MLU i D w zbiorze 5 tras kandydackich, policzone dwuetapowym MILP (scipy.optimize.milp, solver HiGHS dołączony do SciPy 1.18.1; etap 1: min MLU, etap 2: min D przy optymalnym MLU, limit 60 s na etap, mip_rel_gap 1e-6) na serwerze CCX33 w tym samym przebiegu co ACO i Dijkstra. Optimum potwierdzone (status 0 w obu etapach) w 240/240 instancjach. Kod MILP (src/multiflow/methods.py, solve_milp) nie jest częścią końcowego repozytorium; zachowany w gałęzi backup/przed-porzadkowaniem (commit 712c62d).",
+ "zrodlo_wynikow": "results/multiflow_raw.csv (3120 wierszy, sha256 8384098ebf088f37d75573005d0fcaa088dcba6a49fe16d0699eb0e5d971af7a)",
+ "scenarios.csv": "dokładne przepływy i zapotrzebowania [Mb/s] na każdym poziomie ruchu oraz uszkodzone łącze; przepustowość każdego łącza 100 Mb/s; generator: src/experiments/multiflow.py",
+ "candidates.csv": "trasy kandydackie (do 5 tras Yena, NetworkX shortest_simple_paths) przed awarią i po niej",
+ "sha256": {
+  "candidates.csv": "390f10ef3d81c69f0e86ddc9805be14467b9bc0b84bf8d1222ad197cc9c63610",
+  "milp_reference.csv": "f31097e5e3c9b07c24dd0b3d22d3b36b7a2e0d3d8c3c0c6bf90613240efc3c14",
+  "scenarios.csv": "f54b8e4bdc448006c9c3fca45041d0cc72ff66a76c69a4dbecfbef3e4d93527c"
+ }
+}
