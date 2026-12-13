@@ -4,6 +4,11 @@ Porównanie algorytmu mrówkowego (ACO) z algorytmem Dijkstry w routingu w sieci
 komputerowych, na prawdziwych topologiach z [Internet Topology Zoo](https://topology-zoo.org/).
 Sprawdzamy koszt znalezionych tras, czas obliczeń i reakcję na awarię łącza lub węzła.
 
+Projekt ma dwie części. Część I to klasyczny problem pojedynczej trasy i jej odbudowy po awarii.
+Część II to routing wielu przepływów: łącza mają przepustowość 100 Mb/s, a ACO wybiera trasy wszystkich
+przepływów wspólnie, żeby ograniczyć przeciążenia (MLU). Porównujemy to z niezależnym routingiem
+najkrótszymi trasami (Dijkstra), przed awarią i po niej.
+
 ## Stan prac
 
 | Część | Stan |
@@ -19,6 +24,8 @@ Sprawdzamy koszt znalezionych tras, czas obliczeń i reakcję na awarię łącza
 | Trzy kolejne awarie łączy (nastrojone ACO, warm i cold) | `src/experiments/aco_multi_failure.py` |
 | Liczebność kolonii i podział budżetu po awarii | `src/experiments/aco_colony.py` |
 | Skalowalność na większych sieciach (Cogentco, Kdl) | `src/experiments/aco_scaling.py` |
+| Część II: wiele przepływów, ACO dla wspólnego przydziału tras | `src/multiflow/`, `src/experiments/multiflow.py` |
+| Część II: wykresy i raport | `src/experiments/multiflow_analysis.py`, `analysis/przeplywy/` |
 | Dokumentacja końcowa | `doc.tex`, `doc.pdf` |
 | Uruchamianie eksperymentów, wykresy i raport | `run_experiments.py`, `src/experiments/analysis.py` |
 | Symulator awarii łącza lub węzła (Dijkstra i ACO przed i po awarii) | `src/simulation.py`, `run_simulation.py` |
@@ -136,7 +143,14 @@ python -m src.experiments.aco_colony          # liczebność kolonii i podział 
 python -m src.experiments.aco_scaling         # Cogentco i Kdl, dwa budżety (ok. 15 min, jeden proces)
 python -m src.experiments.analysis            # wykresy i raport z gotowych wyników
 python -m src.experiments.analysis --out analysis   # wersja dołączona do repozytorium i dokumentacji
+python -m src.experiments.multiflow_analysis          # część II: wykresy i raport do analysis/przeplywy/
+python -m src.experiments.multiflow --out results/nowe   # część II: powtórzenie eksperymentu (ok. 2 min)
+python -m src.experiments.multiflow export            # scenariusze i trasy kandydackie do data/multiflow/
 ```
+
+Eksperyment części II nie nadpisuje `results/multiflow_raw.csv` bez `--overwrite`. Oryginalny plik zawiera też
+wiersze metod porównawczych (zachłanna, wielokrotna zachłanna, MILP), które nie są już częścią kodu; analiza
+używa z niego tylko Dijkstry i ACO, a optimum bierze z `data/multiflow/milp_reference.csv`.
 
 ### Testy
 
@@ -173,6 +187,8 @@ analysis/                   wykresy i raport.md z pełnych wyników, zrzuty wizu
 
 data/raw/                   topologie z Topology Zoo (.graphml)
 data/survey.csv             statystyki wszystkich topologii (wynik src/structures_and_data/survey.py)
+data/multiflow/             część II: scenariusze (przepływy, zapotrzebowania, awarie), trasy kandydackie,
+                            wartości optimum (milp_reference.csv) i ich pochodzenie (zrodlo.json)
 
 src/config.py               stałe: parametry modelu opóźnień, wybrane topologie, ziarna
 src/simulation.py           wybór awarii łącza i węzła, StableAntColony, run_scenario(): przed i po awarii
@@ -193,6 +209,12 @@ src/experiments/
     aco_colony.py           liczba mrówek przed i po awarii, stały budżet konstrukcji
     aco_scaling.py          skalowalność: Cogentco i Kdl, budżet referencyjny i 4x większy
     analysis.py             wykresy PNG i raport.md z plików CSV
+    multiflow.py            część II: scenariusze wielu przepływów, awarie, Dijkstra i ACO
+    multiflow_analysis.py   część II: tabele, wykresy i raport (analysis/przeplywy/)
+src/multiflow/
+    model.py                przepływy, trasy kandydackie (Yen), obciążenia, MLU, ocena przydziału
+    aco.py                  AssignmentColony: ACO dla wspólnego przydziału tras
+    methods.py              routing najkrótszymi trasami, historia poprawek
 src/visualization/
     frames.py               przebieg rozpisany na iteracje: ścieżki mrówek, feromon, fazy, ślad Dijkstry
     official.py             porównanie z wynikami w results/ i oficjalne czasy
@@ -212,6 +234,7 @@ tests/test_aco_baseline.py  wyniki ACO w formacie Dijkstry
 tests/test_aco_tuning.py    siatka, podział par, miary i przedziały ufności
 tests/algorithms/dijkstra/  testy Dijkstry
 tests/algorithms/aco/       testy ACO
+tests/test_multiflow.py     część II: model, ACO na małych grafach, zgodność z Dijkstrą i zapisanymi scenariuszami
 ```
 
 ## Dane
@@ -401,6 +424,12 @@ Budżet referencyjny to 20×50 przed i 10×50 po awarii, zwiększony 40×100 i 2
 typu hyperedge, więc wyniki zapisują też, czy hyperedge jest końcem pary, leży na trasie optymalnej albo uległ
 awarii. Zapisuje `results/aco_scaling_{raw,counts}.csv` i części z manifestami w `results/aco_scaling_parts/`.
 
+`src/experiments/multiflow.py` (część II) dla Geant2010 i Deltacom tworzy po 20 scenariuszy po 20 przepływów
+(profil równomierny i skupiony), trzy poziomy ruchu (wspólne przeskalowanie zapotrzebowań, więc nie są to
+niezależne problemy) i awarię najbardziej obciążonego łącza routingu Dijkstrą, która nie rozłącza żadnej pary.
+Dla każdej instancji przed awarią i po niej liczy routing Dijkstrą i ACO (α=1, β=2, ρ=0,1; 10 mrówek × 50
+iteracji; 5 seedów). Zapisuje `results/multiflow_raw.csv` i części z manifestami w `results/multiflow_parts/`.
+
 ## Dokumentacja
 
 `doc.tex` to dokumentacja końcowa. PDF:
@@ -409,4 +438,5 @@ awarii. Zapisuje `results/aco_scaling_{raw,counts}.csv` i części z manifestami
 pdflatex doc.tex && pdflatex doc.tex
 ```
 
-Rysunki pochodzą z `analysis/` (`python -m src.experiments.analysis --out analysis`).
+Rysunki pochodzą z `analysis/` (`python -m src.experiments.analysis --out analysis`) i `analysis/przeplywy/`
+(`python -m src.experiments.multiflow_analysis`).

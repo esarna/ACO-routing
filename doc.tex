@@ -84,6 +84,12 @@ przechowuje natomiast informację o wcześniejszych dobrych trasach w postaci fe
 szybszej adaptacji. Ta obietnica jest często powtarzana w literaturze o routingu rojowym i chcieliśmy sprawdzić,
 ile z niej zostaje w kontrolowanym eksperymencie na rzeczywistych topologiach.
 
+Projekt składa się z dwóch części, które tworzą jedną historię. \textbf{Część I} dotyczy klasycznego problemu
+pojedynczej trasy i jej odbudowy po awarii: tu Dijkstra jest algorytmem dokładnym, a ACO sprawdzamy na jego tle.
+\textbf{Część II} (rozdział~\ref{sec:przeplywy}) sprawdza, czy ACO jest użyteczne w trudniejszym problemie wielu
+współzależnych przepływów, które dzielą łącza o ograniczonej przepustowości. Tam niezależne wyznaczanie
+najkrótszych tras Dijkstrą może prowadzić do przeciążeń, a wspólny wybór tras jest problemem NP-trudnym.
+
 \subsection{Inspiracja naturą}
 
 Mrówki szukające pożywienia zostawiają na drodze feromon. Kolejne osobniki wybierają z większym
@@ -113,7 +119,8 @@ grafach. Jednocześnie problem ma znane rozwiązanie optymalne, więc jakość A
 \subsection{Cel projektu i pytania badawcze}
 
 Celem projektu jest zbadanie, jak ACO znajduje trasy przed awarią i po niej oraz jak wypada na tle algorytmu
-Dijkstry pod względem jakości trasy i kosztu obliczeń. Pytania badawcze:
+Dijkstry pod względem jakości i kosztu obliczeń: najpierw w problemie pojedynczej trasy, potem w problemie wielu
+przepływów z ograniczoną przepustowością łączy. Pytania badawcze:
 
 \begin{enumerate}
     \item Jak blisko optimum są trasy ACO i jak często ACO w ogóle znajduje trasę w ograniczonym budżecie?
@@ -124,6 +131,8 @@ Dijkstry pod względem jakości trasy i kosztu obliczeń. Pytania badawcze:
           parametry działają niezależnie?
     \item Ile kosztuje ACO w porównaniu z Dijkstrą i czy przy jakimkolwiek budżecie jest szybsze?
     \item Jak zachowanie ACO zmienia się w większych sieciach (Cogentco, 197 węzłów; Kdl, 754 węzły)?
+    \item Czy przy wielu przepływach wspólny przydział tras wyznaczony przez ACO ogranicza przeciążenia po awarii
+          w porównaniu z niezależnym routingiem najkrótszymi trasami, jak blisko optimum jest ACO i ile to kosztuje?
     \item Kiedy, dlaczego i w jakim celu korzystniejszy jest każdy z algorytmów?
 \end{enumerate}
 
@@ -139,7 +148,8 @@ parametru) ujawniły, że wynik w dużym stopniu zależy od sposobu wyboru awari
 wybór awarii (zawsze z trasy Dijkstry, przed uruchomieniem ACO), przeprowadziliśmy pełne strojenie na siatce
 147 konfiguracji i walidację na nowych parach. Na końcu dodaliśmy eksperyment trzech kolejnych awarii, eksperyment
 liczebności kolonii, test skalowalności na dwóch większych sieciach, audyt pomiarów czasu oraz interaktywną
-wizualizację. W pierwotnym planie były też backtracking mrówek i częściowe osłabianie feromonu; nie zostały
+wizualizację. Na końcu powstała część II: model wielu przepływów z przepustowością łączy, wariant ACO dla wspólnego
+przydziału tras i eksperyment na dwóch sieciach przed awarią i po niej. W pierwotnym planie były też backtracking mrówek i częściowe osłabianie feromonu; nie zostały
 zrealizowane i opisujemy je jako możliwe rozszerzenia (podrozdział~\ref{sec:ograniczenia}).
 
 \subsection{Podział pracy w zespole}
@@ -418,7 +428,7 @@ jedną z kilku zmiennych, które rosną razem.
 
 \begin{table}[H]
 \centering\small
-\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{6.2cm}X}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{7.0cm}X}
 \toprule
 \textbf{Moduł} & \textbf{Zadanie} \\
 \midrule
@@ -433,6 +443,12 @@ jedną z kilku zmiennych, które rosną razem.
 \texttt{src/experiments/aco\_colony.py} & liczebność kolonii i stały budżet \\
 \texttt{src/experiments/aco\_scaling.py} & skalowalność na Cogentco i Kdl \\
 \texttt{src/experiments/analysis.py} & wykresy i raport z plików CSV \\
+\texttt{src/multiflow/model.py} & część II: przepływy, trasy kandydackie, obciążenia, MLU, ocena przydziału \\
+\texttt{src/multiflow/aco.py}, \texttt{methods.py} & \texttt{AssignmentColony} (ACO dla przydziału tras), routing
+    najkrótszymi trasami \\
+\texttt{src/experiments/multiflow.py} & część II: scenariusze, awarie, eksperyment \\
+\texttt{src/experiments/multiflow\_analysis.py} & część II: wykresy i raport \\
+\texttt{data/multiflow/} & zapisane scenariusze, trasy kandydackie i wartości optimum (odniesienie) \\
 \texttt{src/visualization/} & demonstrator: \texttt{frames.py} (zapis przebiegu), \texttt{official.py}
     (zgodność z wynikami), \texttt{story.py} (opisy), \texttt{app.py} (okno pygame) \\
 \texttt{run\_experiments.py}, \texttt{run\_visualization.py} & punkty wejścia \\
@@ -521,6 +537,9 @@ NumPy 2.5 & bootstrap: losowanie całych par generatorem \texttt{default\_rng}, 
 Matplotlib 3.11 \cite{matplotlib} & wykresy w trybie bez okna (\texttt{Agg}): dystrybuanty, wykresy punktowe
     z przedziałami, mapy ciepła, skale logarytmiczne. \\
 \addlinespace
+SciPy 1.18 (HiGHS) & tylko jednorazowo w części II: wartości optimum do oceny ACO i kalibracji poziomów ruchu
+    (\texttt{scipy.optimize.milp}); zapisane w \texttt{data/multiflow/}, nie jest zależnością końcowego kodu. \\
+\addlinespace
 pygame-ce 2.5 & okno demonstratora; rysowanie grafu, mrówek i wykresu; zrzuty ekranu bez okna
     (\texttt{SDL\_VIDEODRIVER=dummy}). \\
 \addlinespace
@@ -541,7 +560,8 @@ tmux, ssh & długie obliczenia na serwerze, odporne na zerwanie połączenia. \\
 Wybraliśmy Pythona i NetworkX, bo pozwalają szybko i czytelnie zapisać algorytmy grafowe, a cały zespół je zna.
 Ceną jest wydajność: czasy bezwzględne w Pythonie są wielokrotnie większe niż w C++, ale oba algorytmy są napisane
 w tym samym języku i na tych samych strukturach danych, więc ich porównanie jest uczciwe. Algorytmów nie
-importujemy z bibliotek: Dijkstra i ACO są napisane od zera, a NetworkX służy tylko jako struktura grafu i do testów.
+importujemy z bibliotek: Dijkstra i ACO są napisane od zera, a NetworkX służy tylko jako struktura grafu, do testów i (w części II) do wyznaczania tras kandydackich algorytmem Yena
+(\texttt{shortest\_simple\_paths}).
 
 % =====================================================================
 \section{Złożoność obliczeniowa}
@@ -569,6 +589,10 @@ $O(\min(L\,d_{\max},E))$, pesymistycznie $O(E)$. W każdej iteracji dochodzi par
 \]
 Pamięć to $O(E)$ na feromon, $O(V)$ na bieżącą mrówkę i $O(I)$ wpisów historii (wpis przechowuje odwołanie do
 najlepszej trasy, a nie jej kopię). \texttt{reroute} dodaje $O(E)$ na usunięcie feromonu nieistniejących łączy.
+
+\paragraph{Część II.} Złożoność ACO dla wspólnego przydziału tras omawiamy w rozdziale~\ref{sec:przeplywy}: jedna
+konstrukcja kosztuje $O(FK\ell+E)$, a cały przebieg $O(I\,(M\,(FK\ell+E)+FK))$, do czego dochodzi wyznaczenie
+tras kandydackich.
 
 \paragraph{Porównanie z pomiarem.} Dla Geant2010 po trzeciej awarii (para 1, warm) Dijkstra trwał 0,067~ms,
 a pełny budżet ACO ($10\times50=500$ konstrukcji) 40~ms. Mrówki wykonały łącznie 6346 kroków i 23\,408 przejrzeń
@@ -614,6 +638,7 @@ Strojenie: siatka 147 konfiguracji (Geant2010, Deltacom), walidacja, pomiar czas
 Trzy kolejne awarie; 6 procesów & 6\,180 & 3,2 min \\
 Liczebność kolonii (jakość 6 procesów, czas 1 proces) & 41\,366 & 11,7 min \\
 Skalowalność Cogentco i Kdl; 1 proces & 5\,960 & 15 min \\
+Część II: wiele przepływów (240 instancji, wartości optimum); 1 proces & 1\,200 & 2 min \\
 \bottomrule
 \end{tabularx}
 \caption{Koszt obliczeń. $^{*}$Część siatki dla Ans policzono wcześniej na laptopie i wczytano z zapisanej
@@ -705,11 +730,12 @@ dokładnie 100\%.
 
 \subsection{Testy oprogramowania}
 
-Zestaw 186 testów pytest obejmuje: kontrakt grafu (spójność, brak pętli, wagi), Dijkstrę porównywaną z
+Zestaw 209 testów pytest obejmuje: kontrakt grafu (spójność, brak pętli, wagi), Dijkstrę porównywaną z
 \texttt{networkx.dijkstra\_path}, ACO (poprawność tras, powtarzalność przy tym samym seedzie, parowanie i odkładanie,
 rerouting bez uszkodzonych łączy), wybór awarii (brak elementów odcinających cel), metryki, wznawianie eksperymentów
 z manifestami, ,,dymne'' uruchomienie wszystkich eksperymentów i pełnej analizy w małej skali oraz wizualizację
-(zgodność odtwarzanego przebiegu z oficjalnymi CSV). Kod sprawdza też Ruff.
+(zgodność odtwarzanego przebiegu z oficjalnymi CSV), a także model wielu przepływów z części II
+(podrozdział o testach w rozdziale~\ref{sec:przeplywy}). Kod sprawdza też Ruff.
 
 % =====================================================================
 \section{Wyniki}
@@ -1072,21 +1098,363 @@ Z (przybliżenie), pasek przewijania. Zrzuty w \texttt{analysis/zrzuty/} powsta�
 \texttt{run\_visualization.py ... --screenshot}, więc można je odtworzyć.
 
 % =====================================================================
+\section{Część II: routing wielu przepływów po awarii}
+\label{sec:przeplywy}
+% =====================================================================
+
+\subsection{Motywacja i pytanie badawcze}
+
+Pierwsza część pokazała, że w problemie pojedynczej najkrótszej ścieżki w znanym grafie Dijkstra jest lepszy
+od ACO pod każdym względem. Nie jest to zaskakujące: problem ma algorytm dokładny o czasie $O((V+E)\log V)$,
+a metaheurystyka może mu co najwyżej dorównać jakością, płacąc czasem. Algorytmy mrówkowe stosuje się przede
+wszystkim tam, gdzie szybkiego algorytmu dokładnego nie znamy. W sieciach takim problemem jest inżynieria ruchu
+(\textit{traffic engineering}): wiele przepływów dzieli te same łącza o ograniczonej przepustowości, więc trasa
+jednego przepływu zmienia sytuację pozostałych. Miarą przeciążenia jest zwykle maksymalne wykorzystanie łącza
+(MLU) \cite{rfc9522, fortz2002}. Po awarii ruch z uszkodzonego łącza przenosi się na inne i właśnie wtedy łatwo
+o przeciążenie.
+
+W tej części porównujemy dwie \textbf{strategie routingu}:
+\begin{itemize}
+    \item \textbf{Dijkstra} -- każdy przepływ dostaje niezależnie swoją najkrótszą trasę, bez patrzenia na inne
+          przepływy (tak działa routing najkrótszymi ścieżkami, np.\ OSPF z wagami równymi opóźnieniu);
+    \item \textbf{ACO} -- trasy wszystkich przepływów są wybierane wspólnie, tak aby ograniczyć przeciążenia.
+\end{itemize}
+Pytanie brzmi: \emph{ile wspólny przydział tras wyznaczony przez ACO ogranicza przeciążenia przed awarią i po niej
+w porównaniu z niezależnym routingiem najkrótszymi trasami, jak blisko optimum jest ACO i ile to kosztuje?} Trzeba
+podkreślić, że porównujemy strategie o różnych celach: Dijkstra minimalizuje opóźnienie każdego przepływu z osobna
+i nie ma wiedzy o przepustowości, więc nie może ,,wygrać'' pod względem MLU. Porównanie odpowiada na praktyczne
+pytanie, ile daje przejście od niezależnego routingu do wspólnej optymalizacji, a nie na pytanie, czy ACO jest
+najlepszą metodą optymalizacji.
+
+\subsection{Literatura}
+
+Problem, w którym każdy przepływ (\textit{commodity}) idzie jedną ścieżką, to \textit{single-path multicommodity
+network flow}. Li, Aneja i Baki \cite{li2010} zaproponowali dla niego metaheurystykę ACO, motywując ją tym, że
+algorytmy dokładne są dla realistycznych sieci zbyt kosztowne, i rozważali m.in.\ wariant minimalizacji przeciążenia
+sieci. Fortz i Thorup \cite{fortz2002} optymalizowali wagi OSPF/IS-IS tak, aby unikać przeciążonych łączy także
+przy awariach łączy, a RFC~9522 \cite{rfc9522} opisuje inżynierię ruchu jako optymalizację wydajności działających
+sieci IP. Dhillon i Van Mieghem \cite{dhillon2007} porównali w symulacji AntNet z najkrótszymi ścieżkami Dijkstry;
+według streszczenia wydajność AntNet była porównywalna z Dijkstrą. Aktualizację feromonu zapożyczyliśmy ze schematu
+\textit{hyper-cube} Bluma i Dorigo \cite{blum2004}. Nie odtwarzamy żadnego z tych algorytmów: implementujemy własny,
+uproszczony i scentralizowany wariant ACO. Nie jest to AntNet ani protokół rozproszony, nie symulujemy pakietów ani
+gwarancji QoS.
+
+\subsection{Model}
+
+Graf i koszt opóźnienia $c_e$ są takie jak w pierwszej części. Każde łącze ma \textbf{przepustowość} $C_e=100$~Mb/s,
+wspólną dla obu kierunków. Przepływ $i$ ma źródło $s_i$, cel $t_i$ i \textbf{zapotrzebowanie} $d_i$ (całkowite,
+w Mb/s) i jest niepodzielny: cały idzie jedną trasą $P_i$. Obciążenie i wykorzystanie łącza to
+\[
+    L_e=\sum_{i:\,e\in P_i} d_i,\qquad u_e=\frac{L_e}{C_e},\qquad \mathrm{MLU}=\max_{e} u_e ,
+\]
+a dodatkowo raportujemy liczbę przeciążonych łączy ($u_e>1$), sumę przeciążeń $\sum_e\max(0,L_e-C_e)$ i ważony
+koszt tras $D=\sum_i d_i\,c(P_i)$. Wartość $u_e>1$ oznacza, że zaoferowany ruch przekracza przepustowość; nie
+modelujemy kolejek, strat ani opóźnień wynikających z przeciążenia. Przepustowości i zapotrzebowania są syntetyczne,
+bo Internet Topology Zoo nie zawiera danych o ruchu.
+
+\paragraph{Funkcja celu ACO.} Przydziały porównujemy leksykograficznie: najpierw mniejsze MLU, przy równym MLU
+mniejsze $D$. MLU jest ułamkiem liczb całkowitych, więc porównujemy je dokładnie. Przeciążenie jest dopuszczalne
+(i raportowane), ale żaden przepływ nie może zostać pominięty.
+
+\paragraph{Trasy kandydackie.} ACO wybiera dla każdego przepływu jedną z $K=5$ najkrótszych tras prostych
+(algorytm Yena, \texttt{networkx.shortest\_simple\_paths}), wyznaczanych od nowa na grafie po awarii. Pierwsza
+trasa kandydacka jest trasą Dijkstry: sprawdziliśmy, że dla wszystkich 1600 przepływów (przed i po awarii) nasza
+implementacja Dijkstry zwraca dokładnie tę samą ścieżkę. Optimum w zbiorze kandydatów nie musi być optimum po
+wszystkich ścieżkach grafu; dalej ,,optimum'' oznacza optimum względem tras kandydackich.
+
+\paragraph{Złożoność problemu.} Bez ograniczeń przepustowości przepływy można trasować niezależnie. Ograniczona
+przepustowość wiąże decyzje: już dla dwóch równoległych tras minimalizacja MLU to podział liczb $d_i$ na dwie
+części o możliwie równych sumach, czyli NP-trudny problem PARTITION. Przestrzeń rozwiązań ma $K^{|F|}$ elementów
+(dla 20 przepływów i 5 tras około $10^{14}$), więc jest to problem, dla którego metaheurystyka ma sens.
+
+\subsection{ACO dla wspólnego przydziału tras}
+
+W pierwszej części mrówka budowała jedną ścieżkę krok po kroku w grafie. Tutaj mrówka buduje cały przydział:
+dla każdego przepływu wybiera jedną z jego tras kandydackich (\texttt{src/multiflow/aco.py},
+klasa \texttt{AssignmentColony}). Feromon $\tau_{i,p}$ należy do pary (przepływ, trasa). Mrówka zaczyna od zerowych
+obciążeń, przegląda przepływy w losowej kolejności i wybiera trasę z prawdopodobieństwem
+\[
+    P_{i,p}=\frac{\tau_{i,p}^{\alpha}\,\eta_{i,p}^{\beta}}{\sum_{q}\tau_{i,q}^{\alpha}\,\eta_{i,q}^{\beta}},
+    \qquad
+    \eta_{i,p}=\frac{c_{\min,i}}{c_p}\cdot\frac{1}{\max_{e\in p}(L_e+d_i)/C_e},
+\]
+gdzie $L_e$ to obciążenia od przepływów już przydzielonych przez tę mrówkę, a $c_{\min,i}$ to koszt najkrótszej
+trasy kandydackiej. Heurystyka preferuje trasy, które po dodaniu przepływu mniej obciążą najbardziej zajęte łącze,
+oraz trasy krótsze. Feromon aktualizujemy po każdej iteracji jak w schemacie \textit{hyper-cube} \cite{blum2004}:
+\[
+    \tau_{i,p}\gets(1-\rho)\,\tau_{i,p}+\rho\cdot[\,p\ \text{jest trasą przepływu}\ i\ \text{w najlepszym dotąd przydziale}\,],
+\]
+startując od $\tau_{i,p}=1$. Feromon pozostaje w przedziale $(0,1]$ i nie ma parametru $Q$, którego skala
+zależałaby od wartości funkcji celu. Wzmacniamy tylko najlepszy dotąd przydział, bo o jakości decyduje jedno,
+najbardziej obciążone łącze.
+
+\begin{algorithm}[H]
+\caption{ACO dla przydziału tras (\texttt{AssignmentColony.run})}
+\begin{algorithmic}[1]
+\Require przepływy, trasy kandydackie, przepustowości, $M$, $I$, $\alpha,\beta,\rho$, seed
+\Ensure najlepszy przydział i historia poprawek
+\State $\tau_{i,p}\gets 1$; \ najlepszy $\gets$ brak
+\For{$it=1,\dots,I$}
+    \For{$m=1,\dots,M$}
+        \State $L_e\gets0$ dla wszystkich łączy; \ losowa kolejność przepływów
+        \For{każdy przepływ $i$ w tej kolejności}
+            \State oblicz $\eta_{i,p}$ dla każdej trasy $p$ przy bieżących $L_e$
+            \State wylosuj $p$ z prawdopodobieństwem $P_{i,p}$; \ $L_e\gets L_e+d_i$ dla $e\in p$
+        \EndFor
+        \State oceń przydział (MLU, $D$); zaktualizuj najlepszy i historię
+    \EndFor
+    \State $\tau_{i,p}\gets(1-\rho)\tau_{i,p}+\rho\,[p=\text{najlepszy}_i]$
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+Budżet to 10 mrówek $\times$ 50 iteracji, czyli 500 kompletnych przydziałów. Konfigurację $\alpha=1$, $\beta=2$,
+$\rho=0{,}1$ wybraliśmy w pilotażu (niżej) i nie zmienialiśmy jej w eksperymencie właściwym.
+
+\paragraph{Złożoność.} Oznaczenia: $F$ -- liczba przepływów, $K$ -- trasy kandydackie, $\ell$ -- długość trasy
+w łączach. Jedna konstrukcja: dla każdego przepływu i każdej trasy heurystyka przegląda $\ell$ łączy, $O(FK\ell)$,
+a ocena przydziału (obciążenia, MLU, $D$) kosztuje $O(F\ell+E)$; razem $O(FK\ell+E)$. Aktualizacja feromonu to
+$O(FK)$, więc całe ACO kosztuje $O\big(I\,(M\,(FK\ell+E)+FK)\big)$. Pamięć: feromon $O(FK)$, trasy kandydackie
+$O(FK\ell)$, obciążenia mrówki $O(E)$. Trasy kandydackie (Yen) kosztują $O(F\,K\,V\,(E+V\log V))$ i są wspólnym
+kosztem przygotowania. Dijkstra dla $F$ przepływów to $O(F\,(V+E)\log V)$ i nie wymaga tras kandydackich.
+
+\subsection{Dane, scenariusze i awarie}
+
+Używamy Geant2010 i Deltacom. Scenariusz to 20 przepływów o różnych parach źródło--cel, z zapotrzebowaniem
+losowanym jako 10--100 jednostek. Połowa scenariuszy ma profil \textbf{równomierny} (pary losowane spośród
+wszystkich węzłów), połowa \textbf{skupiony}: dwa losowe węzły są ,,centrami'', a 75\% przepływów zaczyna się
+albo kończy w jednym z nich. Generator jest deterministyczny (ziarno to nazwa scenariusza). Dla każdej topologii
+jest 20 scenariuszy, a ACO dostaje 5 seedów.
+
+\paragraph{Poziomy ruchu.} Zapotrzebowanie w Mb/s to zaokrąglony iloczyn jednostek i mnożnika poziomu. Mnożniki
+wyznaczyliśmy w pilotażu na osobnych scenariuszach tak, aby mediana optymalnego MLU przed awarią wynosiła około 50\%
+(\textit{niskie}), 90\% (\textit{bliskie} przepustowości) i 130\% (\textit{wysokie}); są zamrożone w kodzie.
+Wszystkie zapotrzebowania skalujemy wspólnie, a MLU skaluje się liniowo, więc optymalny przydział jest na każdym
+poziomie (z dokładnością do zaokrągleń) ten sam. \textbf{Poziomy nie są trzema niezależnymi problemami}: zmieniają
+głównie to, czy przeciążenia da się uniknąć.
+
+\paragraph{Awaria.} W każdym scenariuszu uszkadzamy najbardziej obciążone łącze routingu Dijkstrą, którego usunięcie
+nie rozłącza żadnej z 20 par. Reguła nie zależy od ACO, a awaria jest wspólna dla obu metod i wszystkich poziomów.
+Po awarii obie metody liczą trasy od nowa (ACO bez feromonu sprzed awarii). Nie zdarzył się ani jeden scenariusz bez
+takiego łącza, więc nie było rozłączonych przepływów. Pełne scenariusze (przepływy, zapotrzebowania na każdym
+poziomie, awarie) i trasy kandydackie są zapisane w \texttt{data/multiflow/}, a test sprawdza, że generator
+odtwarza je co do wartości.
+
+\paragraph{Wartości odniesienia.} Aby ocenić, jak daleko ACO jest od optimum, w przebiegu eksperymentu raz
+policzyliśmy optimum każdej z 240 instancji dwuetapowym modelem całkowitoliczbowym (MILP: najpierw minimalne MLU,
+potem minimalne $D$ przy tym MLU) solverem HiGHS z biblioteki SciPy 1.18. Optimum zostało potwierdzone przez
+solver we wszystkich 240 instancjach, a mediana czasu wyniosła około 20~ms. MILP nie jest częścią końcowego kodu:
+wyniki przechowujemy jako statyczne dane \texttt{data/multiflow/milp\_reference.csv}, z opisem pochodzenia
+w \texttt{zrodlo.json}. Tych samych wartości użyliśmy w pilotażu do kalibracji poziomów ruchu.
+
+\subsection{Pilotaż i dobór parametrów}
+
+Pilotaż wykonaliśmy na osobnych scenariuszach (nazwy \texttt{pilot/...}, 6 na topologię), niebiorących udziału
+w ocenie. Trasy kandydackie okazały się zróżnicowane: średnio 4,97 trasy na przepływ i średnie podobieństwo
+Jaccarda zbiorów łączy 0,28. Mediana optymalnego MLU na jednostkach wyniosła 2,66 (Geant2010) i 2,92 (Deltacom),
+co dało mnożniki 0,188 / 0,339 / 0,490 i 0,172 / 0,309 / 0,446. Sprawdziliśmy 12 konfiguracji ACO
+($\alpha\in\{0{,}5;1\}$, $\beta\in\{0{,}5;1;2\}$, $\rho\in\{0{,}1;0{,}3\}$, 3 seedy, Geant2010). Punkt wyjścia
+odpowiadający nastrojonemu ACO z pierwszej części ($\alpha=\beta=0{,}5$, $\rho=0{,}1$) miał średnią lukę do
+optimum 5,1\%, a najlepsza konfiguracja ($\alpha=1$, $\beta=2$, $\rho=0{,}1$) 1,3\%. Większe $\beta$ niż w pierwszej
+części jest zrozumiałe: tu heurystyka wprost mierzy przewidywane obciążenie, czyli to, co optymalizujemy.
+
+\subsection{Testy}
+
+Zestaw \texttt{tests/test\_multiflow.py} (23 testy) sprawdza na grafach liczonych ręcznie: jedną dostępną ścieżkę,
+dwie alternatywy, przeciążenie najkrótszej trasy, którego wspólny przydział pozwala uniknąć (MLU 120\% $\to$ 60\%),
+przeciążenie nieuniknione (raportowane, a nie ukryte pominięciem przepływu), różne przepustowości i zapotrzebowania,
+awarię łącza i rozłączenie pary. Na ośmiu małych instancjach porównuje ACO z pełnym przeglądem wszystkich
+przydziałów (ACO nigdy nie jest lepsze od optimum i w tych instancjach je znajduje), sprawdza aktualizację feromonu,
+powtarzalność przy tym samym seedzie, monotoniczność historii, zgodność pierwszej trasy kandydackiej z naszą
+Dijkstrą oraz odtworzenie zapisanych scenariuszy przez generator.
+
+\subsection{Wyniki}
+
+Eksperyment (2 topologie $\times$ 20 scenariuszy $\times$ 3 poziomy $\times$ 2 fazy = 240 instancji, ACO z 5 seedami)
+liczył się na serwerze w jednym procesie około 2~minut. Wartości ACO uśredniamy po seedach w obrębie instancji;
+przedziały 95\% liczymy bootstrapem po scenariuszach. Pełne tabele są w \texttt{analysis/przeplywy/raport.md}.
+
+\begin{table}[H]
+\centering\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lllrrrrrr}
+\toprule
+& & & \multicolumn{3}{c}{\textbf{MLU (mediana)}} & \multicolumn{3}{c}{\textbf{bez przeciążenia}} \\
+\cmidrule(lr){4-6}\cmidrule(lr){7-9}
+\textbf{Sieć} & \textbf{ruch} & \textbf{faza} & \textbf{Dijkstra} & \textbf{ACO} & \textbf{optimum} &
+\textbf{Dijkstra} & \textbf{ACO} & \textbf{optimum} \\
+\midrule
+Geant2010 & niskie  & przed & 80\%  & 52\%  & 52\%  & 95\% & 100\% & 100\% \\
+          &         & po    & 80\%  & 61\%  & 61\%  & 75\% & 85\%  & 85\% \\
+          & bliskie & przed & 142\% & 94\%  & 92\%  & 20\% & 50\%  & 50\% \\
+          &         & po    & 145\% & 108\% & 108\% & 20\% & 39\%  & 40\% \\
+          & wysokie & przed & 205\% & 138\% & 134\% & 0\%  & 20\%  & 25\% \\
+          &         & po    & 209\% & 156\% & 156\% & 0\%  & 10\%  & 10\% \\
+\midrule
+Deltacom  & niskie  & przed & 60\%  & 42\%  & 42\%  & 100\% & 100\% & 100\% \\
+          &         & po    & 68\%  & 50\%  & 50\%  & 90\%  & 100\% & 100\% \\
+          & bliskie & przed & 110\% & 75\%  & 74\%  & 40\%  & 88\%  & 90\% \\
+          &         & po    & \textbf{123\%} & \textbf{90\%} & 90\% & \textbf{20\%} & \textbf{65\%} & 65\% \\
+          & wysokie & przed & 160\% & 108\% & 107\% & 0\%  & 39\%  & 45\% \\
+          &         & po    & 176\% & 130\% & 130\% & 0\%  & 20\%  & 20\% \\
+\bottomrule
+\end{tabular}}
+\caption{MLU i odsetek instancji bez przeciążonego łącza (20 scenariuszy na komórkę; ACO: średnia z 5 seedów).
+Optimum to wartość odniesienia w zbiorze tras kandydackich.}
+\label{tab:mf-mlu}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{przeplywy/m1_mlu.png}
+\caption{MLU Dijkstry i ACO przed awarią i po niej na trzech poziomach ruchu (mediana i rozstęp ćwiartkowy);
+kropkowana linia to mediana optimum po awarii.}
+\label{fig:mf-mlu}
+\end{figure}
+
+\paragraph{MLU.} Wspólny przydział tras wyraźnie obniża maksymalne wykorzystanie łącza: różnica ACO $-$ Dijkstra na
+tych samych instancjach wynosi od $-17$ do $-59$ p.p.\ i we wszystkich 12 kombinacjach sieci, poziomu i fazy
+przedział 95\% leży poniżej zera. Przy ruchu bliskim przepustowości w Deltacom po awarii mediana MLU spada ze 123\%
+do 90\% ($-38{,}1$ p.p., przedział $[-51{,}4; -26{,}0]$), w Geant2010 ze 145\% do 108\% ($-34{,}1$ p.p.).
+
+\paragraph{Przypadki bez przeciążenia.} Przy ruchu bliskim przepustowości po awarii ACO unika przeciążeń w 65\%
+instancji Deltacom (Dijkstra 20\%) i 39\% instancji Geant2010 (Dijkstra 20\%). Przy ruchu niskim obie strategie
+zwykle mieszczą się w przepustowości, a różnica dotyczy tylko kilku instancji po awarii. Przy ruchu wysokim
+przeciążenia zwykle nie da się uniknąć nawet optymalnie (po awarii w 90\% i 80\% instancji), ale ACO wciąż
+zmniejsza ich skalę (rys.~\ref{fig:mf-przeciazenia}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{przeplywy/m2_bez_przeciazen.png}
+\caption{Odsetek instancji bez przeciążonego łącza; optimum (jasne słupki) to wartość odniesienia.}
+\label{fig:mf-bez}
+\end{figure}
+
+\paragraph{Liczba i wielkość przeciążeń.} Po awarii przy ruchu bliskim przepustowości średnia liczba przeciążonych
+łączy spada z 3,15 do 2,04 (Geant2010) i z 3,00 do 1,58 (Deltacom), a suma przeciążeń ze 131 do 66~Mb/s
+i ze 103 do 41~Mb/s. Przy ruchu wysokim w Geant2010 liczba przeciążonych łączy prawie się nie zmienia (6,40 wobec
+6,31), ale nadmiar spada z 392 do 262~Mb/s. ACO ma niekiedy mniej przeciążonych łączy niż optimum, bo funkcja celu
+minimalizuje MLU, a nie ich liczbę.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{przeplywy/m3_przeciazenia.png}
+\caption{Przeciążenia po awarii: średnia liczba łączy powyżej przepustowości i suma przeciążeń.}
+\label{fig:mf-przeciazenia}
+\end{figure}
+
+\paragraph{Odległość od optimum.} Średnia luka MLU ACO do optimum wynosi 0,7--2,4\% (Dijkstra: 34--52\%), a ACO
+trafia dokładnie w optimum MLU w 52--90\% przebiegów. Luka jest większa przed awarią (1,8--2,4\%) niż po niej
+(0,7--1,0\%) i w instancjach, w których przeciążenia da się uniknąć (do 4\%); gdy przeciążenie jest nieuniknione,
+MLU wyznacza zwykle jedno wąskie gardło i ACO prawie zawsze je znajduje (luka 0,0--0,5\%). Luki są prawie takie same
+na wszystkich poziomach ruchu, co potwierdza, że poziomy to przeskalowanie tego samego problemu.
+
+\paragraph{Wpływ awarii.} Awaria najbardziej obciążonego łącza podnosi medianę MLU optymalnego przydziału w Geant2010
+z 92\% do 108\%, a w Deltacom z 74\% do 90\% (ruch bliski przepustowości). W Deltacom zapas przepustowości po
+awarii wystarcza, żeby wspólny przydział utrzymał większość instancji bez przeciążenia, a niezależny routing
+najkrótszymi trasami tego zapasu nie wykorzystuje. Rysunek~\ref{fig:mf-mapa} pokazuje to na przykładzie.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{przeplywy/m6_mapa_obciazen.png}
+\caption{Przykład (Deltacom, ruch bliski przepustowości, po awarii). Scenariusz wybrano regułą: mediana ilorazu MLU
+Dijkstry do MLU ACO (seed 0) wśród 20 scenariuszy. Kolor i grubość łącza to wykorzystanie przepustowości, krzyżyk
+to uszkodzone łącze. Rysunek ilustruje wynik i nie zastępuje wyników zbiorczych.}
+\label{fig:mf-mapa}
+\end{figure}
+
+\paragraph{Koszt tras.} Rozładowanie przeciążeń wymaga dłuższych tras dla części przepływów: ważony koszt tras $D$
+rośnie względem Dijkstry o 3,3--5,6\% na wszystkich poziomach (przy ruchu bliskim przepustowości 3,5--5,6\%, optimum 2,9--5,3\%). ACO wydłuża trasy nieco bardziej niż optimum, bo przy
+równym MLU nie zawsze znajduje przydział o najmniejszym $D$.
+
+\paragraph{Czas obliczeń.} Mediany przy ruchu bliskim przepustowości (serwer, jeden proces):
+
+\begin{table}[H]
+\centering\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{Sieć} & \textbf{Dijkstra (20 przepł.)} & \textbf{trasy kand.} & \textbf{ACO: optymalizacja} &
+\textbf{ACO: całość} & \textbf{ACO / Dijkstra} \\
+\midrule
+Geant2010 & 0,62~ms & 14~ms & 45~ms & 58--59~ms & 93--95$\times$ \\
+Deltacom  & 1,6~ms  & 37--42~ms & 56--57~ms & 94--99~ms & 59--61$\times$ \\
+\bottomrule
+\end{tabular}}
+\caption{Czas obliczeń. ,,Całość'' ACO to trasy kandydackie i optymalizacja.}
+\label{tab:mf-czas}
+\end{table}
+
+Wspólny przydział kosztuje więc około 59--95 razy więcej czasu niż niezależny routing Dijkstrą, choć wciąż poniżej
+0,1~s na instancję. Najlepszy przydział ACO pojawia się w medianie po 40--54~ms, czyli blisko końca budżetu; czas
+ten jest znany dopiero po fakcie.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{przeplywy/m4_koszt_i_czas.png}
+\caption{Cena równoważenia obciążenia: wzrost ważonego kosztu tras względem Dijkstry i czas obliczeń.}
+\label{fig:mf-koszt}
+\end{figure}
+
+\paragraph{Zbieżność.} Pierwsza mrówka ma średnią lukę do optimum 26--51\%; po 50 przydziałach 5--12\%, po 200
+1,7--4,7\%, a po całym budżecie 0,7--2,2\% (tabela w raporcie, rys.~\ref{fig:mf-zbieznosc}). ACO poprawia się do końca
+budżetu, więc większy budżet mógłby jeszcze nieco zmniejszyć lukę kosztem czasu.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\textwidth]{przeplywy/m5_zbieznosc.png}
+\caption{Zbieżność ACO: średnia luka najlepszego dotąd przydziału do optimum (ruch bliski przepustowości).}
+\label{fig:mf-zbieznosc}
+\end{figure}
+
+\paragraph{Czego nie zmierzyliśmy.} Poprawy względem Dijkstry nie można przypisać samemu feromonowi. Duża jej część
+wynika z samej zmiany strategii: z heurystyki, która widzi obciążenie, i z wyboru najlepszego z wielu przydziałów.
+Osobnego wpływu feromonu w tym modelu nie badaliśmy, w przeciwieństwie do pierwszej części, gdzie kontrola
+z $\alpha=0$ to pokazała.
+
+\paragraph{Inne metody.} Podczas eksperymentu policzyliśmy też na tych samych instancjach dwie proste metody
+porównawcze, które nie są częścią końcowego projektu: przydział zachłanny (przepływy w kolejności malejącego
+zapotrzebowania, każdy na trasę o najmniejszym przyroście MLU) i ten sam przydział powtórzony 500 razy dla losowych
+kolejności przepływów (wielokrotna zachłanna). Obie są konkurencyjne: pojedyncza zachłanna ma lukę 7--20\% przy
+czasie poniżej 0,1~ms, a wielokrotna zachłanna przy tym samym budżecie 500 przydziałów miała przeciętnie lepszą
+jakość niż ACO (luka 0,3--0,5\% wobec 0,7--2,2\%) przy krótszym czasie optymalizacji (28--40~ms wobec 45--57~ms).
+Również rozwiązanie dokładne (MILP) było przy 20 przepływach osiągalne w kilkadziesiąt milisekund. Nie wykazaliśmy
+więc przewagi ACO nad innymi metodami optymalizacji tego problemu, a jedynie nad niezależnym routingiem najkrótszymi
+trasami.
+
+\subsection{Wnioski z części II}
+
+\begin{enumerate}
+    \item Wspólny przydział tras wyznaczony przez ACO wyraźnie ogranicza przeciążenia względem niezależnego routingu
+          Dijkstrą: MLU spada o 17--59 p.p., a przy ruchu bliskim przepustowości po awarii odsetek instancji bez
+          przeciążenia rośnie z 20\% do 65\% (Deltacom) i z 20\% do 39\% (Geant2010).
+    \item ACO jest blisko optimum w zbiorze tras kandydackich (średnio 0,7--2,4\%).
+    \item Ceną są trasy dłuższe o 3,3--5,6\% (ważony koszt) i czas obliczeń 59--95 razy dłuższy niż Dijkstra,
+          choć poniżej 0,1~s na instancję.
+    \item Przy małym ruchu korzyść jest niewielka, a przy bardzo dużym przeciążeń nie da się uniknąć; najwięcej
+          daje wspólny przydział, gdy ruch jest bliski przepustowości, zwłaszcza po awarii.
+    \item Korzyść wynika ze zmiany strategii (wspólna optymalizacja z wiedzą o obciążeniu), a nie z tego, że ACO
+          jest najlepszą metodą optymalizacji: prostsze metody zachłanne i rozwiązanie dokładne były przy tej skali
+          równie dobre lub lepsze.
+\end{enumerate}
+
+% =====================================================================
 \section{Dyskusja}
 \label{sec:dyskusja}
 % =====================================================================
 
 \subsection{Kiedy, dlaczego i w jakim celu który algorytm}
 
-\textbf{Dijkstra jest korzystniejszy w problemie, który badaliśmy}, czyli przy pełnej wiedzy o grafie, jednym
-addytywnym koszcie i jednym miejscu obliczeń. Zawsze daje optimum, także po awarii, jest deterministyczny,
+\textbf{Dijkstra jest korzystniejszy w problemie pojedynczej trasy (część I)}, czyli przy pełnej wiedzy o grafie,
+jednym addytywnym koszcie i jednym miejscu obliczeń. Zawsze daje optimum, także po awarii, jest deterministyczny,
 nie ma parametrów, a nastrojone ACO stabilizuje się dopiero po 17--109 czasach Dijkstry (cały budżet to setki razy
 więcej). W żadnym przebiegu ACO
 nie dało dobrej trasy szybciej. Przewaga rośnie z długością tras: w Kdl ACO przy tym samym budżecie znajduje trasę
 do 5\% od optimum tylko w co trzecim przebiegu. Do przeliczenia trasy po awarii w centralnym kontrolerze, np.\ w sieci
 SDN albo w protokole stanu łącza jak OSPF, rozsądnym wyborem jest więc Dijkstra.
 
-\textbf{ACO może być korzystniejsze w innych problemach}, których nasz eksperyment nie obejmuje:
+\textbf{ACO może być korzystniejsze w innych problemach}. Część II sprawdziła jeden z nich, a pozostałych
+nasz projekt nie obejmuje:
 \begin{itemize}
     \item gdy \textbf{nie ma globalnej wiedzy} i decyzje muszą być podejmowane lokalnie w routerach (AntNet,
           AntHocNet): feromon w tablicach routingu jest wtedy rozproszoną pamięcią, a Dijkstra wymagałby rozgłaszania
@@ -1095,8 +1463,17 @@ SDN albo w protokole stanu łącza jak OSPF, rozsądnym wyborem jest więc Dijks
           utrzymuje kilka tras z prawdopodobieństwami i rozkłada ruch;
     \item gdy problem jest \textbf{NP-trudny} (trasy z kilkoma ograniczeniami QoS, wybór wielu rozłącznych tras,
           problemy typu komiwojażera), gdzie nie ma szybkiego algorytmu dokładnego i heurystyka, która daje dobre
-          rozwiązanie, jest wartością samą w sobie.
+          rozwiązanie, jest wartością samą w sobie. Tak jest w części II: przy wielu niepodzielnych przepływach
+          i ograniczonej przepustowości wspólny przydział tras wyznaczony przez ACO obniżył MLU o 17--59 p.p.\ względem
+          niezależnego routingu Dijkstrą i przy ruchu bliskim przepustowości po awarii zwiększył odsetek instancji
+          bez przeciążenia z 20\% do 65\% (Deltacom), pozostając średnio 0,7--2,4\% od optimum.
 \end{itemize}
+Użyteczność ACO zależy więc od charakteru problemu i funkcji celu. Gdy celem jest najkrótsza trasa jednego
+przepływu, Dijkstra rozwiązuje problem dokładnie i szybciej. Gdy celem jest ograniczenie przeciążeń wielu
+przepływów, niezależny routing najkrótszymi trasami nie widzi obciążenia, a wspólna optymalizacja daje dużą
+poprawę za cenę dłuższych tras (+3--6\% ważonego kosztu) i około 60--95 razy dłuższych obliczeń (wciąż poniżej
+0,1~s). Nie znaczy to, że ACO jest najlepszą metodą tej optymalizacji: przy 20 przepływach prosta wielokrotna
+heurystyka zachłanna była przeciętnie nieco lepsza i szybsza, a rozwiązanie dokładne osiągalne w milisekundach.
 Nasze wyniki pokazują, że w tych zastosowaniach trzeba się liczyć z kosztem strojenia i z tym, że jakość ACO zależy
 silnie od długości tras.
 
@@ -1115,6 +1492,8 @@ Decentralizacja & w naszej implementacji jej nie ma (scentralizowana symulacja);
 Samoorganizacja & dobra trasa wyłania się z lokalnych decyzji i feromonu bez centralnego planu; widać to na
     wykresach zbieżności i w wizualizacji. \\
 Komunikacja pośrednia & kontrola bez feromonu pokazuje jej wartość: +9 do +16 p.p. w Deltacom, brak efektu w Ans. \\
+Równoważenie obciążenia & w części II wspólny przydział tras rozładowuje przeciążenia po awarii, które
+    niezależny routing najkrótszymi trasami pozostawia (np.\ Deltacom: MLU 123\% $\to$ 90\%). \\
 Odporność na zakłócenia & po trzech awariach nastrojone ACO wciąż daje dobre trasy w małych sieciach, ale w Deltacom
     \wf\ spada do 64\% (warm) i 51\% (cold); Dijkstra jest odporny trywialnie, bo liczy od nowa. \\
 Skalowalność & przy stałym budżecie jakość spada wraz z długością tras; czas na konstrukcję rośnie z długością trasy,
@@ -1140,7 +1519,8 @@ Koszt obliczeniowy & stabilizacja 17--109 razy wolniejsza niż Dijkstra, cały b
 \label{sec:ograniczenia}
 
 \begin{itemize}
-    \item \textbf{Model sieci}: statyczny koszt geograficzny zamiast pomiaru, bez ruchu, kolejek i przepustowości;
+    \item \textbf{Model sieci (część I)}: statyczny koszt geograficzny zamiast pomiaru, bez ruchu, kolejek
+          i przepustowości;
           w takim modelu Dijkstra jest z definicji optymalny, a mocne strony ACO (adaptacja do obciążenia) nie mają
           okazji się ujawnić.
     \item \textbf{Scentralizowana symulacja}: nie badamy kosztu komunikacji ani opóźnień w rozprowadzaniu informacji,
@@ -1155,6 +1535,17 @@ Koszt obliczeniowy & stabilizacja 17--109 razy wolniejsza niż Dijkstra, cały b
     \item \textbf{Wybór awarii} zawsze z trasy Dijkstry; losowe awarie w dowolnym miejscu sieci zwykle nie
           zmieniają trasy i byłyby łatwiejsze.
     \item \textbf{Bez poprawki na wielokrotne porównania}; pojedyncze przedziały blisko zera interpretujemy ostrożnie.
+    \item \textbf{Część II}: przepustowości (100~Mb/s) i zapotrzebowania są syntetyczne; model jest statyczny (bez
+          kolejek, strat i zmienności ruchu w czasie); optimum dotyczy tylko pięciu tras kandydackich; badaliśmy
+          dwie sieci, 20 przepływów i jeden budżet; trzy poziomy ruchu to przeskalowanie tych samych zapotrzebowań,
+          a nie niezależne problemy; konfigurację ACO wybraliśmy w małym pilotażu (12 konfiguracji).
+    \item \textbf{Wpływ feromonu w części II nie został zmierzony} osobno, więc poprawy względem Dijkstry nie
+          przypisujemy samemu mechanizmowi feromonowemu; część wynika z heurystyki uwzględniającej obciążenie
+          i z wyboru najlepszego z wielu przydziałów.
+    \item \textbf{Inne metody optymalizacji}: przy tej skali prosta wielokrotna heurystyka zachłanna była przeciętnie
+          lepsza od ACO (luka 0,3--0,5\% wobec 0,7--2,2\%) i szybsza, a model dokładny rozwiązywał instancje
+          w kilkadziesiąt milisekund. Nie wykazaliśmy ogólnej przewagi ACO nad metodami optymalizacji, tylko nad
+          niezależnym routingiem najkrótszymi trasami.
 \end{itemize}
 
 Naturalne rozszerzenia to backtracking mrówek, częściowe osłabianie feromonu po awarii, warianty ACS i MMAS,
@@ -1165,26 +1556,34 @@ dynamiczny koszt zależny od obciążenia oraz rozproszona wersja z feromonem w 
 % =====================================================================
 
 Zaimplementowaliśmy Dijkstrę i algorytm mrówkowy (Ant System), symulację awarii łączy i węzłów oraz zestaw
-powtarzalnych eksperymentów na pięciu rzeczywistych topologiach. Najważniejsze wnioski:
+powtarzalnych eksperymentów na pięciu rzeczywistych topologiach (część I), a następnie model wielu przepływów
+z przepustowością łączy i wariant ACO dla wspólnego przydziału tras (część II). Najważniejsze wnioski:
 
 \begin{enumerate}
-    \item Dijkstra jest w badanym problemie lepszy pod każdym względem: zawsze optymalny, a nastrojone ACO stabilizuje się
-          dopiero po 17--109 czasach Dijkstry (po awarii 17--34). ACO ani razu nie dało dobrej trasy szybciej.
-    \item Jakość ACO zależy przede wszystkim od parametrów. Strojenie podniosło odsetek tras do 5\% od optimum
-          o 48--68 p.p.; najlepsze są ustawienia słabego wpływu feromonu ($\alpha=0{,}5$, $\beta=0{,}5$,
-          $\rho=0{,}1$, $Q=0{,}01$), a parametry silnie na siebie wpływają.
-    \item Nastrojone ACO rozwiązuje małe sieci prawie idealnie, także po awarii; w Deltacom osiąga 77\% przed
-          awarią i 65--70\% po niej, w Kdl przy tym samym budżecie około 21--38\%.
+    \item \textbf{W klasycznym problemie pojedynczej najkrótszej ścieżki korzystniejsza jest Dijkstra}: zawsze daje
+          optimum, a nastrojone ACO stabilizuje się dopiero po 17--109 czasach Dijkstry (po awarii 17--34). ACO ani
+          razu nie dało dobrej trasy szybciej.
+    \item Jakość ACO w części I zależy przede wszystkim od parametrów. Strojenie podniosło odsetek tras do 5\% od
+          optimum o 48--68 p.p.; najlepsze są ustawienia słabego wpływu feromonu ($\alpha=0{,}5$, $\beta=0{,}5$,
+          $\rho=0{,}1$, $Q=0{,}01$), a parametry silnie na siebie wpływają. Nastrojone ACO rozwiązuje małe sieci prawie
+          idealnie, w Deltacom osiąga 77\% przed awarią i 65--70\% po niej, w Kdl przy tym samym budżecie 21--38\%.
     \item Feromon pomaga w trudniejszych sieciach (do +16 p.p. względem kolonii bez feromonu), a zachowanie go po
-          awarii daje przewagę, która rośnie przy kolejnych awariach (Deltacom +12,7 p.p. po trzeciej). Zbyt silny
-          lub nieaktualny feromon może jednak szkodzić (konfiguracja bazowa, Ans po trzech awariach).
-    \item Trudność problemu dla ACO zależy głównie od długości trasy optymalnej i struktury sieci, a nie od samej
-          liczby węzłów; więcej konstrukcji tras poprawia wynik proporcjonalnie do kosztu.
+          awarii daje przewagę rosnącą przy kolejnych awariach; zbyt silny lub nieaktualny feromon może szkodzić.
+          Trudność dla ACO zależy głównie od długości trasy optymalnej i struktury sieci.
+    \item \textbf{Przy wielu przepływach ACO pozwala ograniczać przeciążenia} względem niezależnego routingu
+          najkrótszymi trasami: MLU spada o 17--59 p.p., a w Deltacom przy ruchu bliskim przepustowości po awarii
+          mediana MLU spada ze 123\% do 90\%, a odsetek instancji bez przeciążenia rośnie z 20\% do 65\%.
+    \item ACO znajduje w badanym modelu wielu przepływów rozwiązania bliskie optimum (średnio 0,7--2,4\% od optimum
+          w zbiorze tras kandydackich). \textbf{Korzyść ma swoją cenę}: trasy dłuższe o 3--6\% i obliczenia około
+          60--95 razy dłuższe niż Dijkstra.
+    \item \textbf{Użyteczność ACO zależy od charakteru problemu i funkcji celu}. Nie wykazaliśmy ogólnej przewagi ACO
+          nad wszystkimi metodami optymalizacji: przy 20 przepływach prosta wielokrotna heurystyka zachłanna była
+          przeciętnie lepsza i szybsza, a rozwiązanie dokładne osiągalne w milisekundach.
 \end{enumerate}
 
 Zgodnie z wynikami ACO nie jest sposobem na szybsze wyznaczanie najkrótszej ścieżki przy pełnej wiedzy o sieci.
-Jego wartość leży w problemach rozproszonych, zmiennych w czasie albo NP-trudnych, a nasz projekt pokazuje
-dokładnie, ile kosztuje ta elastyczność w zadaniu, w którym nie jest potrzebna.
+Jest natomiast użytecznym narzędziem, gdy decyzje o trasach są współzależne, a celem jest równoważenie obciążenia,
+choć i tam trzeba je porównywać z prostszymi heurystykami i metodami dokładnymi.
 
 % =====================================================================
 \section{Odtworzenie projektu}
@@ -1205,6 +1604,8 @@ python run_experiments.py --only multi_failure --workers 6
 python run_experiments.py --only colony --workers 6
 python run_experiments.py --only scaling                # Cogentco i Kdl
 python -m src.experiments.analysis --out analysis       # wykresy i raport
+python -m src.experiments.multiflow_analysis      # część II: raport
+python -m src.experiments.multiflow --out results/nowe  # część II
 
 python run_visualization.py Geant2010 --pair 1                  # demonstracja
 python run_visualization.py Geant2010 --pair 1 --failures 3
@@ -1214,7 +1615,9 @@ python run_visualization.py Geant2010 --pair 1 --at 1:6 \
 \end{verbatim}
 
 Wyniki surowe trafiają do \texttt{results/} (z częściami i manifestami), wykresy i raport do \texttt{analysis/}.
-Opcja \texttt{--resume} pozwala wznowić przerwany eksperyment bez liczenia gotowych części. Pełny zestaw
+Opcja \texttt{--resume} pozwala wznowić przerwany eksperyment bez liczenia gotowych części. Eksperyment części II
+nie nadpisuje oryginalnych wyników bez opcji \texttt{--overwrite}; analiza korzysta z zapisanych wyników
+i z danych referencyjnych w \texttt{data/multiflow/}. Pełny zestaw
 eksperymentów na serwerze z 8 vCPU trwa łącznie nieco ponad 40 minut.
 
 % =====================================================================
@@ -1296,6 +1699,33 @@ IEEE Access, vol.~5, pp.~24139--24161, 2017. DOI: 10.1109/ACCESS.2017.2762472.
 M. Umlauft, W. Elmenreich,
 \textit{Ant algorithms for routing in wireless multi-hop networks},
 w: A. Soofastaei (red.), The Application of Ant Colony Optimization, IntechOpen, 2022.
+
+\bibitem{li2010}
+X.-Y. Li, Y. P. Aneja, F. Baki,
+\textit{An ant colony optimization metaheuristic for single-path multicommodity network flow problems},
+Journal of the Operational Research Society, vol.~61, no.~9, pp.~1340--1355, 2010. DOI: 10.1057/jors.2009.86.
+
+\bibitem{fortz2002}
+B. Fortz, M. Thorup,
+\textit{Optimizing OSPF/IS-IS weights in a changing world},
+IEEE Journal on Selected Areas in Communications, vol.~20, no.~4, pp.~756--767, 2002.
+DOI: 10.1109/JSAC.2002.1003042.
+
+\bibitem{rfc9522}
+A. Farrel (red.),
+\textit{Overview and Principles of Internet Traffic Engineering}, RFC~9522, IETF, 2024.
+\url{https://datatracker.ietf.org/doc/html/rfc9522}.
+
+\bibitem{dhillon2007}
+S. S. Dhillon, P. Van Mieghem,
+\textit{Performance analysis of the AntNet algorithm},
+Computer Networks, vol.~51, no.~8, pp.~2104--2125, 2007. DOI: 10.1016/j.comnet.2006.11.002.
+
+\bibitem{blum2004}
+C. Blum, M. Dorigo,
+\textit{The hyper-cube framework for ant colony optimization},
+IEEE Transactions on Systems, Man, and Cybernetics, Part B, vol.~34, no.~2, pp.~1161--1172, 2004.
+DOI: 10.1109/TSMCB.2003.821450.
 
 \bibitem{zoo}
 S. Knight, H. X. Nguyen, N. Falkner, R. Bowden, M. Roughan,
