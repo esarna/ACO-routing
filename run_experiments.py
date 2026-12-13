@@ -7,6 +7,7 @@
     python run_experiments.py --only tuning --workers 2 --resume   # wznowienie przerwanego strojenia
     python run_experiments.py --only multi_failure --workers 6     # trzy kolejne awarie (nastrojone ACO)
     python run_experiments.py --only colony --workers 6            # liczebność kolonii (nastrojone ACO)
+    python run_experiments.py --only scaling                       # Cogentco i Kdl (jeden proces)
 """
 import argparse
 import subprocess
@@ -29,6 +30,7 @@ EXPERIMENTS = {
                       "trzy kolejne awarie łączy: Dijkstra, ACO warm i cold"),
     "colony": ("aco_colony", ["aco_colony_raw.csv", "aco_colony_time.csv"],
                "liczebność kolonii przed i po awarii, podział stałego budżetu"),
+    "scaling": ("aco_scaling", ["aco_scaling_raw.csv"], "większe topologie Cogentco i Kdl, dwa budżety"),
     "analysis": ("analysis", [], "wykresy i raport"),
 }
 
@@ -55,7 +57,7 @@ def main():
     parser.add_argument("--quick", action="store_true", help="tylko szybka próba strojenia z analizą")
     parser.add_argument("--workers", type=int, help="liczba procesów w krokach tuning, multi_failure i colony (domyślnie 1)")
     parser.add_argument("--resume", action="store_true",
-                        help="kroki tuning, multi_failure i colony: pomija zapisane, kompletne i zgodne części")
+                        help="kroki tuning, multi_failure, colony i scaling: pomija zapisane, kompletne i zgodne części")
     args = parser.parse_args()
     if args.quick and (args.only or args.skip_existing):
         parser.error("--quick nie łączy się z --only ani --skip-existing")
@@ -73,7 +75,10 @@ def main():
         if args.skip_existing and is_done(patterns):
             print(f"Pomijam {name}: wyniki już są w results/")
             continue
-        run_module(module, *(workers if name in ("tuning", "multi_failure", "colony") else []))
+        if name in ("tuning", "multi_failure", "colony"):
+            run_module(module, *workers)
+        else:
+            run_module(module, *(["--resume"] if args.resume and name == "scaling" else []))
 
 
 if __name__ == "__main__":
