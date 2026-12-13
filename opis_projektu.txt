@@ -1,0 +1,202 @@
+# Algorytm mrówkowy ACO do routingu odpornego na awarie w sieciach komputerowych
+
+## 1. Cel projektu
+
+Celem projektu jest zbadanie możliwości wykorzystania algorytmu Ant Colony Optimization (ACO) do wyznaczania tras w sieci komputerowej, której topologia może zmieniać się w trakcie działania wskutek awarii węzłów lub połączeń. Projekt nie będzie ograniczał się do sprawdzenia, czy ACO potrafi znaleźć krótką ścieżkę pomiędzy dwoma punktami. Głównym zagadnieniem będzie analiza jego zachowania w środowisku dynamicznym, czyli sprawdzenie, jak szybko i z jaką skutecznością algorytm potrafi dostosować się do nagłej zmiany struktury sieci.
+
+Sieć komputerowa zostanie przedstawiona w postaci grafu. Wierzchołki grafu będą reprezentowały elementy sieci, np. routery lub punkty obecności, natomiast krawędzie będą oznaczały dostępne połączenia. Każdej krawędzi zostanie przypisany koszt, który będzie wykorzystywany przy wyborze trasy. W zależności od dostępnych danych może on reprezentować np. odległość, opóźnienie lub kontrolowany syntetyczny koszt transmisji.
+
+Jako klasyczny punkt odniesienia wykorzystany zostanie algorytm Dijkstry. Dla danej topologii będzie on wyznaczał najkrótszą ścieżkę, która będzie traktowana jako rozwiązanie referencyjne. Pozwoli to określić, jak blisko optimum znajdują się trasy otrzymywane przez ACO.
+
+Istotą projektu będzie jednak sytuacja, w której po znalezieniu dobrej trasy dochodzi do awarii. Może to oznaczać usunięcie pojedynczego połączenia albo całego węzła. Jeżeli awaria dotyczy elementu należącego do aktualnie preferowanej trasy, dotychczasowa ścieżka przestaje być dostępna. Wtedy obserwowane będzie, jak kolonia mrówek reaguje na zmianę i w jaki sposób rozkład feromonu przesuwa się w stronę alternatywnej trasy.
+
+## 2. Dlaczego ACO pasuje do tego problemu
+
+ACO jest algorytmem inspirowanym sposobem poszukiwania pożywienia przez kolonie mrówek. Pojedyncza mrówka nie zna globalnie całego środowiska i nie jest centralnie sterowana. Podejmuje decyzje na podstawie lokalnie dostępnych informacji oraz śladów feromonowych pozostawionych przez inne osobniki.
+
+W wersji komputerowej każda sztuczna mrówka konstruuje rozwiązanie, poruszając się po grafie. Przy wyborze kolejnej krawędzi bierze pod uwagę dwa podstawowe czynniki: ilość feromonu oraz informację heurystyczną dotyczącą atrakcyjności danego przejścia.
+
+Jeżeli dana trasa okazuje się dobra, wykorzystywane przez nią krawędzie otrzymują dodatkową porcję feromonu. Powoduje to wzrost prawdopodobieństwa ich wyboru przez kolejne mrówki. Jednocześnie feromon stopniowo paruje, dzięki czemu algorytm nie pozostaje na stałe przy rozwiązaniach, które były dobre w przeszłości.
+
+Ten mechanizm jest szczególnie interesujący w przypadku awarii. Jeżeli dotychczas preferowana ścieżka zostanie przerwana, nowe mrówki nie będą mogły jej w pełni wykorzystać. Zaczną więc częściej eksplorować inne części grafu. Na alternatywnych trasach zacznie odkładać się feromon, podczas gdy znaczenie starych tras będzie stopniowo malało w wyniku parowania.
+
+Projekt pozwoli więc praktycznie zbadać kluczowe cechy algorytmów inspirowanych naturą omawiane na wykładzie: decentralizację, samoorganizację, eksplorację, eksploatację, adaptację do zmian oraz odporność na zakłócenia.
+
+## 3. Dane wejściowe i model sieci
+
+Do eksperymentów zostaną wykorzystane rzeczywiste topologie sieci pochodzące z Internet Topology Zoo. Zbiór ten zawiera grafy reprezentujące rzeczywiste sieci telekomunikacyjne i operatorskie o różnych rozmiarach i strukturach.
+
+Nie będziemy zatem testować algorytmu wyłącznie na ręcznie wymyślonych grafach. Pozwoli to sprawdzić zachowanie ACO na strukturach o różnej liczbie węzłów, różnym stopniu połączenia oraz różnych możliwościach wyznaczania tras alternatywnych.
+
+Dla wybranych topologii zostaną określone pary węzłów źródłowych i docelowych. Dla każdej pary będzie rozwiązywany problem znalezienia dobrej ścieżki.
+
+W zależności od informacji dostępnych w danych zostanie również ustalony sposób wyznaczania kosztów krawędzi. Jeżeli dostępne będą współrzędne geograficzne węzłów, możliwe będzie wykorzystanie odległości. W przeciwnym razie zastosowane zostaną jasno zdefiniowane koszty eksperymentalne. Ważne będzie zachowanie tej samej metodologii we wszystkich porównywanych eksperymentach.
+
+## 4. Baseline – algorytm Dijkstry
+
+Pierwszym etapem części algorytmicznej będzie implementacja lub wykorzystanie sprawdzonej implementacji algorytmu Dijkstry.
+
+Dijkstra nie będzie konkurentem, którego ACO musi „pokonać”. Jego rolą będzie przede wszystkim dostarczenie rozwiązania referencyjnego.
+
+Dla każdej analizowanej topologii wyznaczona zostanie najkrótsza ścieżka przed awarią. Następnie, po usunięciu wybranego węzła lub połączenia, Dijkstra ponownie wyznaczy optimum dla zmodyfikowanego grafu.
+
+Dzięki temu w każdym momencie będziemy znali koszt najlepszej możliwej trasy i będziemy mogli sprawdzić, jak blisko tego optimum znajduje się rozwiązanie ACO.
+
+Przykładowo, jeżeli po awarii Dijkstra wyznaczy trasę o koszcie 100, a ACO znajdzie trasę o koszcie 105, będzie można powiedzieć, że rozwiązanie ACO jest o 5% gorsze od optimum.
+
+## 5. Implementacja podstawowego algorytmu ACO
+
+W pierwszej wersji algorytm będzie działał w niezmiennym grafie. Pozwoli to sprawdzić poprawność implementacji przed wprowadzeniem awarii.
+
+Każda mrówka rozpocznie drogę w określonym węźle źródłowym i będzie próbowała dotrzeć do węzła docelowego. Wybór następnej krawędzi będzie probabilistyczny.
+
+Prawdopodobieństwo wyboru przejścia będzie zależało od poziomu feromonu oraz informacji heurystycznej związanej z kosztem danego połączenia.
+
+Parametr α będzie określał, jak duże znaczenie ma poziom feromonu, natomiast β będzie określał znaczenie informacji heurystycznej. Wysokie α będzie powodowało silniejsze korzystanie z doświadczeń wcześniejszych mrówek, natomiast wysokie β będzie zwiększało znaczenie bezpośredniej atrakcyjności kosztowej krawędzi.
+
+Po zakończeniu iteracji nastąpi aktualizacja feromonu. Najpierw część feromonu zostanie usunięta zgodnie ze współczynnikiem parowania ρ. Następnie dobre ścieżki zostaną wzmocnione.
+
+W efekcie po kolejnych iteracjach powinny pojawić się wyraźnie preferowane trasy.
+
+## 6. Mechanizm awarii
+
+Po ustabilizowaniu się algorytmu zostanie wprowadzony mechanizm dynamicznej zmiany grafu.
+
+Przewidziane są różne klasy awarii:
+- usunięcie losowej krawędzi,
+- usunięcie krawędzi należącej do obecnie najlepszej trasy,
+- usunięcie węzła znajdującego się na tej trasie,
+- opcjonalnie jednoczesna awaria kilku elementów.
+
+Najważniejsze będą awarie elementów należących do aktualnie preferowanej trasy, ponieważ zmuszą algorytm do rzeczywistej zmiany zachowania.
+
+Po awarii algorytm nie zostanie uruchomiony całkowicie od początku. Zachowany zostanie istniejący rozkład feromonu na nadal dostępnych elementach sieci. Dzięki temu możliwe będzie zbadanie, czy wcześniejsza wiedza pomaga w adaptacji, czy przeciwnie – może chwilowo utrudniać znalezienie nowego rozwiązania.
+
+## 7. Pojęcie adaptacji
+
+Jednym z najważniejszych pojęć w projekcie będzie szybkość adaptacji.
+
+Za moment początkowy uznamy iterację, w której występuje awaria. Następnie będziemy obserwować kolejne iteracje algorytmu.
+
+Adaptacja może zostać zdefiniowana jako osiągnięcie przez ACO nowej trasy o określonej jakości względem aktualnego optimum. Na przykład można przyjąć, że algorytm zaadaptował się wtedy, gdy znajdzie ścieżkę oddaloną od optimum o nie więcej niż 5%.
+
+Możliwe będzie również wprowadzenie kryterium stabilności – np. uznanie, że nowa trasa jest ustabilizowana, jeśli przez kilka kolejnych iteracji pozostaje najlepszym lub dominującym rozwiązaniem.
+
+Dzięki temu „czas adaptacji” nie będzie pojęciem opisowym, lecz konkretną mierzalną wielkością.
+
+## 8. Eksperymenty z parametrami
+
+Projekt nie będzie polegał wyłącznie na pojedynczym uruchomieniu ACO. Główną częścią badawczą będą kontrolowane eksperymenty.
+
+Badany będzie przede wszystkim wpływ liczby mrówek. Większa kolonia może szybciej eksplorować dostępne alternatywy, ale jednocześnie zwiększa koszt obliczeniowy.
+
+Drugim istotnym parametrem będzie α, czyli wpływ feromonu. Jeżeli będzie zbyt wysoki, algorytm może zbyt mocno przywiązywać się do wcześniej dobrych tras.
+
+Trzeci parametr, β, będzie kontrolował znaczenie lokalnej informacji heurystycznej. Jego wartości będą wpływały na to, jak silnie mrówki preferują bezpośrednio tanie krawędzie.
+
+Szczególnie interesujący będzie współczynnik parowania feromonu ρ. Wolne parowanie oznacza długą pamięć algorytmu. Może to być korzystne w stabilnym środowisku, ale po awarii stara informacja może utrzymywać się zbyt długo. Szybkie parowanie może natomiast ułatwiać adaptację, lecz pogarszać stabilność wcześniej znalezionych tras.
+
+Jednym z głównych pytań eksperymentalnych projektu może być więc określenie kompromisu między stabilnością rozwiązania przed awarią a szybkością dostosowania po awarii.
+
+## 9. Metryki
+
+Do oceny działania systemu wykorzystanych zostanie kilka rodzajów metryk.
+
+Pierwszą będzie jakość znalezionej ścieżki. Koszt rozwiązania ACO zostanie porównany z kosztem najkrótszej ścieżki wyznaczonej przez Dijkstrę.
+
+Drugą będzie szybkość adaptacji po awarii, mierzona przede wszystkim liczbą iteracji potrzebnych do znalezienia rozwiązania spełniającego ustalone kryterium jakości.
+
+Trzecią grupą metryk będzie koszt obliczeniowy. Można mierzyć czas wykonania, liczbę skonstruowanych ścieżek lub liczbę wykonanych iteracji.
+
+Dodatkowo można analizować stabilność rozwiązania, np. częstotliwość zmian najlepszej trasy.
+
+Jeżeli pozwoli na to czas, możliwe będzie również badanie stopnia wykorzystania różnych tras i różnorodności rozwiązań tworzonych przez kolonię.
+
+## 10. Powtarzalność eksperymentów
+
+ACO jest algorytmem stochastycznym, więc pojedyncze uruchomienie nie daje miarodajnych wyników.
+
+Każdy ważniejszy scenariusz powinien zostać uruchomiony wielokrotnie, np. 20 lub 30 razy, z różnymi ziarnami generatora liczb losowych.
+
+Następnie wyniki będą przedstawiane jako wartości średnie wraz z miarą rozrzutu, np. odchyleniem standardowym.
+
+Dzięki temu będzie można odróżnić rzeczywisty wpływ parametrów od przypadku wynikającego z losowości algorytmu.
+
+## 11. Wizualizacja
+
+Projekt będzie miał silną część wizualną.
+
+Graf sieci będzie przedstawiony w sposób pozwalający obserwować aktualny stan systemu. Krawędzie mogą być wizualizowane z uwzględnieniem poziomu feromonu – np. większa intensywność lub grubość krawędzi będzie odpowiadała większej koncentracji feromonu.
+
+Przed awarią powinno być widoczne stopniowe formowanie się preferowanej trasy.
+
+Następnie wybrany element grafu zostanie usunięty.
+
+Po awarii będzie można obserwować, jak zmienia się rozkład feromonu i jak kolonia przenosi aktywność na nowe połączenia.
+
+Końcowa animacja będzie więc pokazywała cały cykl:
+stan początkowy → zbieżność do dobrej trasy → awaria → eksploracja alternatyw → nowa dominująca trasa.
+
+Oprócz animacji przygotowane zostaną wykresy przedstawiające np. koszt najlepszej trasy w kolejnych iteracjach, zmianę jakości rozwiązania po awarii, czas adaptacji dla różnych wartości ρ oraz zależność kosztu obliczeniowego od liczby mrówek.
+
+## 12. Podział pracy dla pięciu osób
+
+Projekt jest zaplanowany tak, aby dało się go sensownie rozdzielić między pięć osób, bez tworzenia pięciu całkowicie oddzielnych mini-projektów.
+
+Jedna osoba może odpowiadać głównie za przygotowanie danych, wczytywanie topologii Internet Topology Zoo, model grafu i tworzenie scenariuszy testowych.
+
+Druga osoba może skupić się na baseline, czyli implementacji Dijkstry, wyznaczaniu optimum i mechanizmie porównywania ACO z rozwiązaniem referencyjnym.
+
+Trzecia osoba może odpowiadać za rdzeń ACO: reprezentację mrówek, probabilistyczny wybór krawędzi, mechanizm feromonu, parowanie i aktualizację.
+
+Czwarta osoba może implementować scenariusze dynamiczne – awarie węzłów i krawędzi, reakcję algorytmu na zmianę grafu oraz mechanizmy pomiaru czasu adaptacji.
+
+Piąta osoba może odpowiadać za eksperymenty, zbieranie wyników, wizualizację, animację grafu i przygotowanie wykresów.
+
+W praktyce wszystkie elementy zostaną połączone we wspólny system, a cały zespół powinien znać podstawy działania wszystkich części.
+
+## 13. Harmonogram projektu
+
+Projekt można naturalnie podzielić na kolejne dwutygodniowe etapy.
+
+W pierwszych dwóch tygodniach przygotowane zostaną dane, model grafu i Dijkstra.
+
+Do około czwartego tygodnia powinna działać pierwsza statyczna wersja ACO.
+
+W kolejnych dwóch tygodniach zostanie dodana obsługa awarii i pierwsze pomiary adaptacji.
+
+Następnie wykonane zostaną eksperymenty z parametrami oraz różnymi topologiami.
+
+Ostatni etap będzie obejmował zebranie wyników, analizę, wizualizacje i przygotowanie końcowej prezentacji oraz dokumentacji.
+
+Dzięki temu na każdym spotkaniu z prowadzącym będzie można pokazać działający, mierzalny postęp.
+
+## 14. Pytania badawcze
+
+Projekt może odpowiadać m.in. na następujące pytania:
+
+Jak szybko ACO znajduje dobrą trasę alternatywną po awarii kluczowego łącza?
+
+Jak tempo parowania feromonu wpływa na szybkość reakcji na zmianę topologii?
+
+Czy większa liczba mrówek rzeczywiście poprawia zdolność adaptacji na tyle, aby uzasadnić większy koszt obliczeniowy?
+
+Jak bardzo trasy znalezione przez ACO odbiegają od optimum wyznaczonego przez Dijkstrę?
+
+Czy parametry dobre dla stabilnej sieci pozostają dobre po pojawieniu się awarii?
+
+Jak rozmiar i struktura topologii wpływają na zachowanie algorytmu?
+
+## 15. Oczekiwany rezultat projektu
+
+Końcowym rezultatem nie będzie pełnoprawny protokół routingu przeznaczony do wdrożenia w rzeczywistej sieci komputerowej.
+
+Powstanie środowisko eksperymentalne umożliwiające uruchamianie ACO na rzeczywistych topologiach sieciowych, wprowadzanie kontrolowanych awarii oraz pomiar procesu adaptacji.
+
+System będzie pozwalał porównać otrzymane rozwiązania z optimum wyznaczanym przez Dijkstrę, wykonywać serię eksperymentów dla różnych parametrów oraz generować wyniki statystyczne i wizualizacje.
+
+Najważniejszym rezultatem będzie odpowiedź na pytanie, w jaki sposób mechanizm feromonowy i parametry ACO wpływają na zdolność algorytmu do znalezienia dobrej trasy po zmianie topologii sieci.
+
+Projekt nie ma więc udowodnić, że ACO jest ogólnie „lepsze od Dijkstry”. Dijkstra rozwiązuje klasyczny problem najkrótszej ścieżki bardzo efektywnie. Celem jest zbadanie innej właściwości – zachowania algorytmu inspirowanego naturą w środowisku, które ulega zmianom.
+
+Dzięki temu projekt bezpośrednio realizuje zagadnienia omawiane na przedmiocie: inteligencję roju, decentralizację, samoorganizację, eksplorację i eksploatację, dobór hiperparametrów, zbieżność, koszt obliczeniowy oraz odporność algorytmu na zakłócenia.

@@ -22,19 +22,21 @@ warunek danego zjawiska. Nie wybierano przypadków najkorzystniejszych dla ACO.
 | F | następna awaria (moment awarii, przed ruchem mrówek) |
 | PageUp / PageDown, 0–3 | poprzednia / następna faza, faza o numerze |
 | kliknięcie lub przeciąganie osi czasu | skok do miejsca |
-| D | dodatkowy panel: ślad Dijkstry obok ACO |
+| D | dodatkowy panel: ślad Dijkstry obok ACO (widok główny) |
+| P | widok główny / widok porównania (Dijkstra i ACO w osobnych ramkach) |
 | Z | przybliżenie tras / cała sieć |
 | R | od początku z odtwarzaniem |
 | Esc | wyjście |
 
-Opcje: `--size 1600x900` (rozmiar okna), `--speed 8` (tempo startowe), `--play` (start od razu).
+Opcje: `--size 1600x900` (rozmiar okna), `--speed 8` (tempo startowe), `--play` (start od razu),
+`--comparison` (start w widoku porównania).
 
 **Co jest na ekranie:** jasne kropki i cienkie linie to rzeczywiste ścieżki mrówek z bieżącej iteracji. Ruch
 między węzłami to tylko interpolacja zapisanej ścieżki. Bursztynowe łącza to feromon zostawiony przez mrówki
 (grubiej i jaśniej = więcej, skala względna w fazie). Biała linia to najlepsza trasa ACO w tej fazie,
 niebieska przerywana (odsunięta obok) to optimum Dijkstry, kropkowana to trasa ACO sprzed awarii, a czerwony
 krzyżyk to awaria. Liczby w ms po prawej to **opóźnienie trasy** (model sieci). **Czas obliczeń** pochodzi
-wyłącznie z oficjalnego pomiaru (serwer, jeden proces). Czas animacji nie jest czasem obliczeń.
+z oficjalnego pomiaru (serwer, jeden proces), a gdy brakuje jego plików, z pomiaru na tym komputerze. Czas animacji nie jest czasem obliczeń.
 
 ## 1. Ans: podstawowe działanie ACO i awaria łącza
 
@@ -125,7 +127,7 @@ python run_visualization.py Geant2010 --pair 1 --failures 3 --variant cold
 ## Uwagi
 
 - Własna para (`python run_visualization.py Ans 0 7`) albo inne parametry dają przebieg spoza
-  eksperymentów: kolumny czasu w tabeli są wtedy puste. Taki przebieg nie jest wynikiem eksperymentu.
+  eksperymentów: czasy w tabeli są wtedy mierzone na tym komputerze. Taki przebieg nie jest wynikiem eksperymentu.
 - Czas Dijkstry w fazie 0 przebiegów z trzema awariami był mierzony na `restricted_view` bez uszkodzeń (dlatego jest
   około 2× większy niż w pomiarze pojedynczej awarii). Grafy po awarii to `restricted_view` w obu
   algorytmach, a na zwykłej kopii grafu oba działają szybciej.

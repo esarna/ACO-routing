@@ -1,7 +1,7 @@
 """Okno pygame z demonstracją ACO: graf sieci, panel z wynikami i oś czasu faz.
 
-Klawisz D dodaje panel z przebiegiem Dijkstry. Ścieżki mrówek i feromon pochodzą z frames.Simulation,
-ruch mrówek między węzłami to tylko interpolacja.
+Klawisz D dodaje panel z przebiegiem Dijkstry, P przełącza na widok porównania (comparison.py).
+Ścieżki mrówek i feromon pochodzą z frames.Simulation, ruch mrówek między węzłami to tylko interpolacja.
 """
 import math
 
@@ -10,6 +10,7 @@ import pygame
 from src.visualization.frames import trails
 from src.visualization.official import describe
 from src.visualization.story import gap, name
+from src.visualization.timing import describe_with_times
 
 DEFAULT_SIZE = (1280, 800)
 SPEEDS = [1, 2, 4, 8, 15, 30]            # iteracje na sekundę
@@ -370,16 +371,16 @@ class ControlBar:
         pygame.draw.circle(surface, INK, (x, self.track.centery), self.track.height + 3)
         x, y = self.rect.right - 14, self.rect.centery
         text(surface, self.fonts.small, "Spacja start/pauza · ←/→ krok · ↑/↓ tempo", (x, y - 1), INK3, "bottomright")
-        text(surface, self.fonts.small, "F awaria · D Dijkstra · Z przybliżenie · Esc", (x, y + 1), INK3, "topright")
+        text(surface, self.fonts.small, "F awaria · D Dijkstra · Z zoom · P porównanie", (x, y + 1), INK3, "topright")
 
 
 # rysowanie
 class Renderer:
-    def __init__(self, sim, size=DEFAULT_SIZE, results=None):
+    def __init__(self, sim, size=DEFAULT_SIZE, official=None):
         self.sim = sim
         self.layout = Layout(size)
         self.fonts = Fonts(self.layout.scale)
-        self.official = describe(sim) if results is None else describe(sim, results)
+        self.official = official or describe(sim)
         self.controls = ControlBar(self.layout.controls, self.fonts, self.layout.scale)
         self._label_sides = {}
         self.split = False
@@ -662,14 +663,20 @@ class Renderer:
         text(surface, self.fonts.small, caption, (rect.x + 12, rect.bottom - 6), INK2, "bottomleft")
         pygame.draw.line(surface, BORDER, (rect.right - 1, rect.y + 8), (rect.right - 1, rect.bottom - 8))
 
-    def draw_legend(self, surface):
-        g = self.layout.graph
-        s = self.layout.scale
-        x, y = g.x + round(20 * s), g.bottom - self.table_h - self.legend_h // 2
+    def legend_items(self):
         items = [("ant", "mrówki"), ("ramp", "feromon"), ("route", "trasa ACO"),
                  ("opt", "optimum Dijkstry"), ("prev", "trasa sprzed awarii"), ("fail", "awaria")]
         if self.sim.status == "no_failure":
             items = items[:4]
+        return items
+
+    def draw_legend(self, surface):
+        g = self.layout.graph
+        self.legend_row(surface, self.legend_items(), g.x + round(20 * self.layout.scale),
+                        g.bottom - self.table_h - self.legend_h // 2)
+
+    def legend_row(self, surface, items, x, y):
+        s = self.layout.scale
         w = round(28 * s)
         for kind, label in items:
             if kind == "ant":
@@ -720,11 +727,13 @@ class Renderer:
     def draw_table(self, surface, tick):
         g = self.layout.graph
         s = self.layout.scale
-        font, line = self.fonts.small, self.fonts.small.get_linesize()
         x0, right = g.x + round(20 * s), g.right - round(20 * s)
         y = g.bottom - self.table_h
         pygame.draw.line(surface, BORDER, (x0, y), (right, y))
-        y += round(6 * s)
+        self.table_body(surface, tick, x0, right, y + round(6 * s), self.fonts.small.get_linesize())
+
+    def table_body(self, surface, tick, x0, right, y, line):
+        font = self.fonts.small
         # kolumny: (nagłówek, prawa krawędź jako ułamek szerokości, kolor)
         columns = [("Dijkstra: koszt [ms]", 0.28, DIJKSTRA), ("skoki", 0.34, DIJKSTRA), ("czas [ms]", 0.43, DIJKSTRA),
                    ("ACO: koszt [ms]", 0.57, ACO), ("od optimum", 0.69, ACO), ("skoki", 0.75, ACO),
@@ -845,11 +854,16 @@ class Renderer:
             return "Przed awarią"
         return f"Po awarii {k}" if self.sim.n_failures > 1 else "Po awarii"
 
+    def time_note(self):
+        source = self.official.time_source
+        return f"czasy obliczeń: {source}" if source else ""
+
     def draw_header(self, surface):
         h = self.layout.header
         sim = self.sim
         title = f"{sim.topology}: {self.label(sim.source)} → {self.label(sim.target)}"
         text(surface, self.fonts.title, title, (h.x + 4, h.centery), INK, "midleft")
+        text(surface, self.fonts.small, self.time_note(), (h.right - 4, h.centery), INK3, "midright")
 
     def draw(self, surface, player, mouse=(-1, -1)):
         surface.fill(PAGE)
@@ -919,14 +933,23 @@ def handle_button(player, name_):
         player.change_speed(1)
 
 
-def screenshot(sim, path, phase=0, iteration=None, ants=0.5, size=DEFAULT_SIZE, dijkstra=False):
+def views(sim, size):
+    """Widok główny i widok porównania tego samego przebiegu."""
+    from src.visualization.comparison import ComparisonRenderer  # tutaj, bo comparison importuje ten moduł
+
+    official = describe_with_times(sim)
+    return [Renderer(sim, size, official), ComparisonRenderer(sim, size, official)]
+
+
+def screenshot(sim, path, phase=0, iteration=None, ants=0.5, size=DEFAULT_SIZE, dijkstra=False,
+               comparison=False):
     """Zapisuje jedną klatkę do pliku PNG bez otwierania okna.
 
     iteration None: koniec fazy. ants: postęp ruchu mrówek następnej iteracji (0..1), None: bez ruchu.
     """
     pygame.init()
     surface = pygame.Surface(size)
-    renderer = Renderer(sim, size)
+    renderer = views(sim, size)[1 if comparison else 0]
     renderer.split = dijkstra
     player = Player(sim)
     phase = min(phase, len(sim.phases) - 1)
@@ -941,12 +964,12 @@ def screenshot(sim, path, phase=0, iteration=None, ants=0.5, size=DEFAULT_SIZE, 
     pygame.quit()
 
 
-def run(sim, size=DEFAULT_SIZE, speed=None, play=False):
+def run(sim, size=DEFAULT_SIZE, speed=None, play=False, comparison=False):
     pygame.init()
     screen = pygame.display.set_mode(size)
     pygame.display.set_caption(f"ACO: {sim.topology}")
-    renderer = Renderer(sim, size)
-    controls = renderer.controls
+    both = views(sim, size)
+    renderer = both[1 if comparison else 0]
     player = Player(sim)
     player.playing = play
     if speed is not None:
@@ -960,20 +983,23 @@ def run(sim, size=DEFAULT_SIZE, speed=None, play=False):
         for event in pygame.event.get():
             if event.type == pygame.QUIT or (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
                 running = False
+            elif event.type == pygame.KEYDOWN and event.key == pygame.K_p:
+                renderer = both[1 - both.index(renderer)]
+                dragging = False
             elif event.type == pygame.KEYDOWN:
                 handle_key(player, renderer, event.key, event.mod)
             elif event.type == pygame.KEYUP and event.key in (pygame.K_LEFT, pygame.K_RIGHT):
                 player.release_step()
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                target = controls.hit(event.pos)
+                target = renderer.controls.hit(event.pos)
                 if target == "slider":
                     dragging = True
                     player.playing = False
-                    player.seek(controls.slider_index(event.pos[0], len(sim.ticks)))
+                    player.seek(renderer.controls.slider_index(event.pos[0], len(sim.ticks)))
                 elif target:
                     handle_button(player, target)
             elif event.type == pygame.MOUSEMOTION and dragging:
-                player.seek(controls.slider_index(event.pos[0], len(sim.ticks)))
+                player.seek(renderer.controls.slider_index(event.pos[0], len(sim.ticks)))
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                 dragging = False
                 player.release_step()

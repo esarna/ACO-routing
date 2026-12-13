@@ -98,23 +98,45 @@ a pod grafem tabela statystyk dla wszystkich faz (koszt, skoki, iteracja i czas 
 Awarie, seedy i budżety są takie jak w eksperymentach: pojedyncza awaria to scenariusz z walidacji strojenia,
 trzy awarie to sekwencja z `aco_multi_failure.py`. Wariant warm zachowuje feromon po awarii (bez starej
 trasy), cold zaczyna od nowa. Przebieg z eksperymentu jest porównywany z plikami w `results/`, a czas obliczeń w tabeli pochodzi
-wtedy z oficjalnego pomiaru. Przy innych ustawieniach kolumny czasu są puste. Czas animacji nie jest czasem obliczeń.
+wtedy z oficjalnego pomiaru. Gdy tych plików nie ma albo ustawienia są inne, program przy starcie powtarza ten sam
+przebieg bez rysowania i mierzy czas na tym komputerze (mediana, `src/visualization/timing.py`). Źródło czasów jest
+podane na ekranie. Czas animacji nie jest czasem obliczeń.
+
+Kolumny tabeli statystyk:
+
+| Kolumna | Znaczenie |
+|---|---|
+| koszt [ms] | opóźnienie znalezionej trasy, czyli suma opóźnień łączy (nie czas obliczeń) |
+| skoki | liczba łączy na trasie |
+| czas [ms] (Dijkstra) | czas obliczenia trasy przez Dijkstrę |
+| od optimum | o ile procent trasa ACO jest droższa od optymalnej trasy Dijkstry |
+| iteracja | iteracja, w której ACO znalazło obecną najlepszą trasę / wszystkie iteracje w fazie |
+| czas do trasy [ms] | czas obliczeń ACO do końca iteracji, w której znalazło końcową trasę fazy |
+
+Czas ACO pojawia się na końcu fazy, bo dopiero wtedy wiadomo, która trasa jest końcowa.
 
 ```bash
 python run_visualization.py Ans --pair 1                         # jedna awaria łącza
 python run_visualization.py Geant2010 --pair 1 --failure node    # awaria węzła
 python run_visualization.py Geant2010 --pair 1 --failures 3      # trzy kolejne awarie
 python run_visualization.py Deltacom --pair 1 --variant cold     # wariant cold
+python run_visualization.py Geant2010 --pair 1 --comparison      # Dijkstra i ACO obok siebie
 python run_visualization.py --help                               # wszystkie opcje
 python run_visualization.py Geant2010 --pair 1 --at 1:6 --screenshot zrzut.png   # zrzut PNG bez okna
 ```
 
-`--at FAZA[:ITERACJA]` wybiera klatkę zrzutu, `--dijkstra` dokłada panel Dijkstry. Zrzuty użyte w dokumentacji
+Klawisz P (albo start z `--comparison`) przełącza na widok porównania: kolejne kroki Dijkstry i mrówki ACO
+w dwóch panelach obok siebie, a pod nimi koszt trasy we wszystkich fazach i ta sama tabela statystyk. To ten
+sam przebieg i to samo miejsce na osi czasu. Jeden krok Dijkstry przypada na jedną iterację ACO (gdy kroków
+jest więcej niż iteracji, są rozłożone na całą fazę), więc animacja nie porównuje czasu obliczeń.
+
+`--at FAZA[:ITERACJA]` wybiera klatkę zrzutu, `--dijkstra` dokłada panel Dijkstry, `--comparison` zapisuje widok
+porównania. Zrzuty użyte w dokumentacji
 są w `analysis/zrzuty/`.
 
 Sterowanie: spacja (start/pauza), strzałki w lewo i prawo (krok, przytrzymanie przewija), w górę i w dół
-(tempo), Home/End, F (następna awaria), PageUp/PageDown (fazy), D (panel z przebiegiem Dijkstry),
-Z (przybliżenie), R (od początku), Esc. Gotowe scenariusze z oczekiwanymi wynikami są w `DEMO.md`.
+(tempo), Home/End, F (następna awaria), PageUp/PageDown (fazy), D (panel z przebiegiem Dijkstry
+w widoku głównym), P (widok porównania), Z (przybliżenie), R (od początku), Esc. Gotowe scenariusze z oczekiwanymi wynikami są w `DEMO.md`.
 
 ### Eksperymenty
 
@@ -216,6 +238,7 @@ src/multiflow/
     methods.py              routing najkrótszymi trasami, historia poprawek
 src/visualization/
     frames.py               przebieg rozpisany na iteracje: ścieżki mrówek, feromon, fazy, ślad Dijkstry
+    timing.py               czasy do tabeli: z results/ albo zmierzone na tym komputerze
     official.py             porównanie z wynikami w results/ i oficjalne czasy
     story.py                nazwy elementów i odchylenie od optimum
     app.py                  okno pygame: graf, koszty tras, wykres zbieżności, tabela statystyk, oś czasu

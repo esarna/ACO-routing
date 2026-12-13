@@ -13,7 +13,7 @@ from src.experiments import aco_multi_failure as multi
 from src.experiments import aco_tuning as tuning
 from src.experiments.aco_multi_failure import FINAL_CONFIG
 from src.experiments.aco_parameters import build_scenarios
-from src.visualization import official, story
+from src.visualization import official, story, timing
 from src.visualization.frames import RecordingColony, dijkstra_trace, simulate, trails
 
 TOPOLOGIES = ["Ans", "Geant2010", "Deltacom"]
@@ -375,6 +375,58 @@ def test_keys_switch_dijkstra_panel_and_zoom(pygame_module):
     assert player.index == 0 and player.playing
 
 
+@pytest.mark.parametrize("args", [("Ans", 0, "node", 1, "warm"), ("Deltacom", 0, "edge", 3, "warm"),
+                                  ("Geant2010", 22, "edge", 3, "cold", 4)])
+def test_comparison_view_draws_every_phase(pygame_module, args):
+    from src.visualization.app import Player, views
+
+    sim = sim_for(*args)
+    for size in ((1280, 800), (1600, 900)):
+        surface = pygame_module.Surface(size)
+        main, comparison = views(sim, size)
+        player = Player(sim)
+        for k, phase in enumerate(sim.phases):
+            for iteration in (0, 1, phase.iterations):
+                player.seek(sim.phase_start(k) + iteration)
+                comparison.draw(surface, player)
+                assert comparison.table_rows(player.index) == main.table_rows(player.index)
+        player.seek(1)
+        player.playing, player.elapsed = True, 0.5 / player.speed
+        comparison.draw(surface, player)                # mrówki w ruchu
+        for rect in (comparison.left, comparison.right, comparison.chart, comparison.table, comparison.controls.rect):
+            assert surface.get_rect().contains(rect)
+
+
+def test_comparison_dijkstra_starts_at_source_and_finishes(pygame_module):
+    from src.visualization.app import views
+
+    for topology in TOPOLOGIES:
+        sim = sim_for(topology, 0, "edge", 3, "warm", 0)
+        comparison = views(sim, (1280, 800))[1]
+        for phase in sim.phases:
+            steps = [comparison.dijkstra_step(phase, i) for i in range(phase.iterations + 1)]
+            assert steps == sorted(steps)
+            assert steps[0] == 0 and steps[-1] == len(phase.optimum.steps) - 1
+
+
+def test_p_key_switches_view_in_window(pygame_module, monkeypatch):
+    """Pętla okna: P przełącza widok i zachowuje miejsce w przebiegu."""
+    from src.visualization import app, comparison
+
+    seen = []
+    main_draw, comparison_draw = app.Renderer.draw, comparison.ComparisonRenderer.draw
+    monkeypatch.setattr(app.Renderer, "draw", lambda self, s, p, m: (seen.append(("main", p.index)), main_draw(self, s, p, m)))
+    monkeypatch.setattr(comparison.ComparisonRenderer, "draw",
+                        lambda self, s, p, m: (seen.append(("comparison", p.index)), comparison_draw(self, s, p, m)))
+    key = lambda k: [pygame_module.event.Event(pygame_module.KEYDOWN, key=k, mod=0)]  # noqa: E731
+    batches = iter([key(pygame_module.K_f), key(pygame_module.K_p), key(pygame_module.K_p), key(pygame_module.K_ESCAPE)])
+    monkeypatch.setattr(pygame_module.event, "get", lambda: next(batches))
+    sim = sim_for("Ans", 0)
+    app.run(sim)
+    start = sim.phase_start(1)
+    assert seen[:3] == [("main", start), ("comparison", start), ("main", start)]
+
+
 def demo_commands():
     path = ROOT / "DEMO.md"
     if not path.exists():
@@ -402,6 +454,38 @@ def test_official_times_include_first_route_and_threshold():
     for t in times:
         assert t.first_ms is not None and t.first_ms <= t.total_ms
         assert t.adapt_ms is None or t.first_ms <= t.adapt_ms <= t.total_ms
+
+
+@pytest.mark.parametrize("args", [("Ans", 0, "node", 1, "warm"), ("Deltacom", 0, "edge", 3, "warm"),
+                                  ("Deltacom", 0, "edge", 3, "cold"), ("Geant2010", 22, "edge", 3, "cold", 4)])
+def test_local_timing_repeats_the_shown_run(args):
+    """Pomiar dotyczy dokładnie tego przebiegu, który widać; czas jest pusty tylko przy braku trasy."""
+    sim = sim_for(*args)
+    for (result, _), phase in zip(timing.replay(sim), sim.phases, strict=True):
+        assert result.path == phase.final.best_path
+    for t, phase in zip(timing.measure(sim, repeats=1), sim.phases, strict=True):
+        assert t.dijkstra_ms > 0
+        assert (t.stable_ms is None) == (phase.final.best_path is None)
+        assert t.stable_ms is None or 0 < t.first_ms <= t.stable_ms <= t.total_ms
+
+
+def test_times_are_measured_only_when_results_are_missing(tmp_path, monkeypatch):
+    sim = sim_for("Ans", 0)
+    described = timing.describe_with_times(sim, tmp_path)
+    assert described.time_source == timing.LOCAL and all(t is not None for t in described.times)
+    ready = official.Official("official", "", times=[official.PhaseTime(1, 2, 3)] * 2, time_source="plik.csv")
+    monkeypatch.setattr(timing, "describe", lambda sim: ready)
+    monkeypatch.setattr(timing, "measure", lambda sim: pytest.fail("niepotrzebny pomiar"))
+    assert timing.describe_with_times(sim).time_source == "plik.csv"
+
+
+def test_table_has_times_for_every_finished_phase(pygame_module):
+    from src.visualization.app import views
+
+    sim = sim_for("Deltacom", 0, "edge", 3, "warm", 0)
+    for view in views(sim, (1280, 800)):
+        for _, values in view.table_rows(len(sim.ticks) - 1):
+            assert "–" not in values
 
 
 def test_chart_axis_covers_all_values():

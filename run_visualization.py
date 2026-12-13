@@ -4,6 +4,7 @@
     python run_visualization.py Geant2010 --pair 1 --failures 3
     python run_visualization.py Geant2010 --pair 1 --failure node
     python run_visualization.py Deltacom --pair 1 --variant cold
+    python run_visualization.py Geant2010 --pair 1 --comparison  # Dijkstra i ACO obok siebie (klawisz P)
     python run_visualization.py Ans 0 7 --alpha 2 --q 100       # własna para i parametry
 
 Domyślnie: konfiguracja nastrojona (alpha 0.5, beta 0.5, rho 0.1, Q 0.01), 20x50 przed awarią i 10x50 po
@@ -46,6 +47,8 @@ def parser():
     p.add_argument("--speed", type=float, default=None, help=f"iteracje na sekundę, zaokrąglane do {SPEEDS}")
     p.add_argument("--size", type=parse_size, default=DEFAULT_SIZE, help="rozmiar okna, np. 1600x900")
     p.add_argument("--play", action="store_true", help="odtwarzanie od razu po starcie")
+    p.add_argument("--comparison", action="store_true",
+                   help="start w widoku porównania: Dijkstra i ACO obok siebie (klawisz P przełącza)")
     p.add_argument("--screenshot", type=Path, default=None,
                    help="zapisuje jedną klatkę do PNG zamiast otwierać okno (z --at, --dijkstra)")
     p.add_argument("--at", default="0", help="klatka zrzutu: FAZA albo FAZA:ITERACJA (domyślnie koniec fazy 0)")
@@ -98,11 +101,11 @@ def main(argv=None):
     args = p.parse_args(argv)
     sim = build(args, p.error)
     if args.screenshot is None:
-        run(sim, args.size, args.speed, args.play)
+        run(sim, args.size, args.speed, args.play, args.comparison)
         return
     phase, _, iteration = args.at.partition(":")
     screenshot(sim, args.screenshot, int(phase), int(iteration) if iteration else None, size=args.size,
-               dijkstra=args.dijkstra)
+               dijkstra=args.dijkstra, comparison=args.comparison)
     print(f"Zapisano {args.screenshot}")
 
 
