@@ -1066,24 +1066,23 @@ Demonstrator (\texttt{run\_visualization.py}, pygame) odtwarza krok po kroku jed
 przed awarią, w chwili awarii i podczas adaptacji, także dla trzech kolejnych awarii. Każda klatka to jedna iteracja
 prawdziwego \texttt{AntColonyRouteFinder}; przebieg jest zapisywany w całości przed otwarciem okna, a przesuwanie
 mrówek między węzłami to tylko interpolacja ich rzeczywistych ścieżek. Dla par, seedów i ustawień z eksperymentów
-aplikacja sprawdza, że odtworzone trasy są identyczne z oficjalnymi plikami CSV, i wyświetla oficjalnie zmierzone
-czasy; przebiegi o innych ustawieniach są oznaczone jako demonstracja i nie pokazują czasu obliczeń.
+aplikacja sprawdza, że odtworzone trasy są identyczne z oficjalnymi plikami CSV, a czasy w tabeli pochodzą
+z oficjalnego pomiaru; przy innych ustawieniach kolumny czasu są puste. Interfejs jest celowo prosty: graf zajmuje
+większość okna, a obok są tylko wyniki potrzebne do porównania.
 
 \begin{figure}[H]
 \centering
 \includegraphics[width=\textwidth]{03_adaptacja.png}
-\caption{Adaptacja po awarii łącza (Geant2010). Feromon jest pokazany kolorem i grubością łącza, trasa ACO białą
+\caption{Adaptacja po awarii łącza (Geant2010). Feromon jest pokazany kolorem i grubością łącza, trasa ACO czarną
 linią, optimum Dijkstry niebieską linią przerywaną, trasa sprzed awarii cienką linią przerywaną, awaria czerwonym
-krzyżykiem, mrówki jasnymi punktami.}
+krzyżykiem, mrówki fioletowymi punktami.}
 \end{figure}
 
-Panel po prawej oddziela trzy rodzaje ,,czasu'': \textbf{opóźnienie trasy} w modelu sieci (koszt trasy ACO
-i Dijkstry w ms oraz odchylenie od optimum), \textbf{czas obliczeń} z oficjalnego pomiaru (pierwsza trasa,
-trasa do 5\%, trasa końcowa, cały budżet, Dijkstra i ich stosunek) oraz \textbf{tempo animacji} (iteracje na
-sekundę na pasku sterowania), które nie ma związku z czasem obliczeń. Panel pokazuje też liczbę iteracji, mrówek,
-prób konstrukcji trasy i mrówek, które doszły do celu, a nagłówek rozmiar sieci. Wykres zbieżności pokazuje
-odchylenie od optimum w bieżącej fazie w pełnej skali (wcześniejsza wersja ucinała oś na 30\%, przez co duże
-odchylenia wyglądały na mniejsze).
+Panel po prawej pokazuje bieżącą fazę i iterację, koszt (opóźnienie w modelu sieci) najlepszej trasy ACO
+i trasy Dijkstry, odchylenie ACO od optimum oraz wykres zbieżności w pełnej skali. Tabela statystyk pod grafem
+zestawia każdą fazę: koszt, liczbę skoków i czas Dijkstry oraz koszt, odchylenie, liczbę skoków, iterację
+znalezienia trasy i czas do niej dla ACO. \textbf{Czas obliczeń} w tabeli to oficjalny pomiar, a nie
+\textbf{tempo animacji} (iteracje na sekundę na pasku sterowania), które nie ma z nim związku.
 
 \begin{figure}[H]
 \centering

@@ -92,14 +92,13 @@ ACO po awarii korzysta z feromonów zebranych przed nią. Czas ACO to czas do us
 Jeden przebieg ACO w oknie pygame, na dużym grafie sieci: przed awarią, potem po jednej awarii (łącza albo
 węzła) albo po trzech kolejnych awariach łączy. Widać rzeczywiste ścieżki mrówek z każdej iteracji, feromon,
 najlepszą trasę ACO, optimum Dijkstry (liczone od nowa w każdej fazie), trasę sprzed awarii i uszkodzone
-elementy. Z prawej jest opóźnienie trasy, iteracja i budżet, czas obliczeń oraz wykres odstępu od optimum
-w bieżącej fazie.
+elementy. Z prawej jest faza, iteracja, koszt trasy ACO i Dijkstry, odchylenie od optimum i wykres zbieżności,
+a pod grafem tabela statystyk dla wszystkich faz (koszt, skoki, iteracja i czas obliczeń).
 
 Awarie, seedy i budżety są takie jak w eksperymentach: pojedyncza awaria to scenariusz z walidacji strojenia,
 trzy awarie to sekwencja z `aco_multi_failure.py`. Wariant warm zachowuje feromon po awarii (bez starej
-trasy), cold zaczyna od nowa. Przebieg z eksperymentu jest porównywany z plikami w `results/` i oznaczony
-w nagłówku; czas obliczeń pochodzi wtedy z oficjalnego pomiaru. Inne ustawienia są oznaczone jako
-demonstracja. Czas animacji nie jest czasem obliczeń.
+trasy), cold zaczyna od nowa. Przebieg z eksperymentu jest porównywany z plikami w `results/`, a czas obliczeń w tabeli pochodzi
+wtedy z oficjalnego pomiaru. Przy innych ustawieniach kolumny czasu są puste. Czas animacji nie jest czasem obliczeń.
 
 ```bash
 python run_visualization.py Ans --pair 1                         # jedna awaria łącza
@@ -218,8 +217,8 @@ src/multiflow/
 src/visualization/
     frames.py               przebieg rozpisany na iteracje: ścieżki mrówek, feromon, fazy, ślad Dijkstry
     official.py             porównanie z wynikami w results/ i oficjalne czasy
-    story.py                narracja i nazwy elementów
-    app.py                  okno pygame: graf, panel z wynikami, wykres zbieżności, oś czasu
+    story.py                nazwy elementów i odchylenie od optimum
+    app.py                  okno pygame: graf, koszty tras, wykres zbieżności, tabela statystyk, oś czasu
 src/structures_and_data/
     topology.py             wczytywanie topologii jako grafu ważonego (wspólne wejście)
     result.py               RouteResult: wspólny format wyniku algorytmów

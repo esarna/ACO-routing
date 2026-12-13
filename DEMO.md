@@ -3,8 +3,8 @@
 Każda komenda uruchamia jedno okno z dużym grafem rzeczywistej sieci (Internet Topology Zoo). Odtwarzany jest
 cały przebieg: eksploracja, feromon, najlepsza trasa, awaria, adaptacja i porównanie z optimum Dijkstry.
 Wszystkie scenariusze poniżej to **przebiegi z eksperymentów** (para walidacyjna, seed, scenariusz awarii
-i budżet jak w walidacji strojenia albo w eksperymencie z trzema awariami). Aplikacja sama sprawdza trasy z plikami CSV i pokazuje to w nagłówku
-(„zgodny z CSV”). Przykłady są ilustracją. Nie zastępują wyników zagregowanych (30 par × 10 seedów) i nie
+i budżet jak w walidacji strojenia albo w eksperymencie z trzema awariami). Aplikacja sama sprawdza trasy z plikami CSV
+i bierze z nich oficjalnie zmierzone czasy do tabeli statystyk. Przykłady są ilustracją. Nie zastępują wyników zagregowanych (30 par × 10 seedów) i nie
 dowodzą przewagi żadnego wariantu.
 
 **Jak wybrano scenariusze:** zawsze pierwsza para walidacyjna (najniższy numer) z seedem 0, która spełnia
@@ -124,8 +124,8 @@ python run_visualization.py Geant2010 --pair 1 --failures 3 --variant cold
 
 ## Uwagi
 
-- Własna para (`python run_visualization.py Ans 0 7`) albo inne parametry dają przebieg oznaczony jako
-  **DEMONSTRACJA** (fioletowa etykieta z powodem). Taki przebieg nie jest wynikiem eksperymentu.
+- Własna para (`python run_visualization.py Ans 0 7`) albo inne parametry dają przebieg spoza
+  eksperymentów: kolumny czasu w tabeli są wtedy puste. Taki przebieg nie jest wynikiem eksperymentu.
 - Czas Dijkstry w fazie 0 przebiegów z trzema awariami był mierzony na `restricted_view` bez uszkodzeń (dlatego jest
   około 2× większy niż w pomiarze pojedynczej awarii). Grafy po awarii to `restricted_view` w obu
   algorytmach, a na zwykłej kopii grafu oba działają szybciej.
