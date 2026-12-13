@@ -6,6 +6,7 @@
     python run_experiments.py --quick               # szybka próba strojenia, zapis do results/quick/
     python run_experiments.py --only tuning --workers 2 --resume   # wznowienie przerwanego strojenia
     python run_experiments.py --only multi_failure --workers 6     # trzy kolejne awarie (nastrojone ACO)
+    python run_experiments.py --only colony --workers 6            # liczebność kolonii (nastrojone ACO)
 """
 import argparse
 import subprocess
@@ -26,6 +27,8 @@ EXPERIMENTS = {
                "siatka parametrów, walidacja na nowych parach, czas"),
     "multi_failure": ("aco_multi_failure", ["aco_multi_failure_raw.csv"],
                       "trzy kolejne awarie łączy: Dijkstra, ACO warm i cold"),
+    "colony": ("aco_colony", ["aco_colony_raw.csv", "aco_colony_time.csv"],
+               "liczebność kolonii przed i po awarii, podział stałego budżetu"),
     "analysis": ("analysis", [], "wykresy i raport"),
 }
 
@@ -50,9 +53,9 @@ def main():
     parser.add_argument("--skip-existing", action="store_true",
                         help="pomija kroki, których wszystkie pliki już są (nie sprawdza, czy kod się zmienił)")
     parser.add_argument("--quick", action="store_true", help="tylko szybka próba strojenia z analizą")
-    parser.add_argument("--workers", type=int, help="liczba procesów w krokach tuning i multi_failure (domyślnie 1)")
+    parser.add_argument("--workers", type=int, help="liczba procesów w krokach tuning, multi_failure i colony (domyślnie 1)")
     parser.add_argument("--resume", action="store_true",
-                        help="kroki tuning i multi_failure: pomija zapisane, kompletne i zgodne części")
+                        help="kroki tuning, multi_failure i colony: pomija zapisane, kompletne i zgodne części")
     args = parser.parse_args()
     if args.quick and (args.only or args.skip_existing):
         parser.error("--quick nie łączy się z --only ani --skip-existing")
@@ -70,7 +73,7 @@ def main():
         if args.skip_existing and is_done(patterns):
             print(f"Pomijam {name}: wyniki już są w results/")
             continue
-        run_module(module, *(workers if name in ("tuning", "multi_failure") else []))
+        run_module(module, *(workers if name in ("tuning", "multi_failure", "colony") else []))
 
 
 if __name__ == "__main__":
