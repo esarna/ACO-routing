@@ -9,7 +9,7 @@ import pygame
 
 from src.visualization.frames import trails
 from src.visualization.official import describe
-from src.visualization.story import WITHIN, gap, name, narrate, phase_title, short_result
+from src.visualization.story import gap, name
 
 DEFAULT_SIZE = (1280, 800)
 SPEEDS = [1, 2, 4, 8, 15, 30]            # iteracje na sekundę
@@ -19,25 +19,25 @@ PHASE_END_HOLD_S = 1.0                   # zatrzymanie na końcu fazy
 HOLD_DELAY_S = 0.35                      # po tym czasie przytrzymana strzałka zaczyna przewijać
 HOLD_MAX_RATE = 60
 
-# kolory (ciemny motyw)
-PAGE = (12, 12, 14)
-SURFACE = (24, 24, 27)
-RAISED = (38, 38, 42)
-BORDER = (52, 52, 58)
-INK = (240, 240, 240)
-INK2 = (170, 170, 176)
-INK3 = (118, 118, 124)
-EDGE = (74, 74, 80)
-NODE = (150, 150, 156)
-DIJKSTRA = (51, 140, 237)
-DIJKSTRA_SOFT = (36, 78, 128)
-ACO = (210, 142, 5)
-FAIL = (220, 60, 61)
-DEMO = (152, 135, 239)
-ROUTE = (245, 245, 245)
-ANT = (255, 236, 196)
-PHEROMONE_LOW = (92, 64, 8)
-PHEROMONE_HIGH = (255, 196, 70)
+# kolory (jasny motyw)
+PAGE = (238, 238, 235)
+SURFACE = (252, 252, 250)
+RAISED = (232, 232, 228)
+BORDER = (214, 214, 208)
+INK = (28, 28, 30)
+INK2 = (88, 88, 94)
+INK3 = (140, 140, 146)
+EDGE = (196, 196, 192)
+NODE = (128, 128, 134)
+DIJKSTRA = (24, 106, 214)
+DIJKSTRA_SOFT = (168, 200, 240)
+ACO = (204, 120, 0)
+FAIL = (212, 40, 44)
+DEMO = (120, 100, 220)
+ROUTE = (30, 30, 34)
+ANT = (112, 48, 160)
+PHEROMONE_LOW = (246, 222, 170)
+PHEROMONE_HIGH = (196, 110, 0)
 MIN_TRAIL = 0.03                         # ślad słabszy niż 3% maksimum w fazie nie jest rysowany
 ZOOM_CONTEXT, ZOOM_MAX = 0.45, 3.0         # przybliżenie: co najmniej 45% sieci w każdym wymiarze, najwyżej 3x
 ZOOM_BELOW = 0.2                         # przybliżenie na starcie, gdy obszar tras < 20% obszaru sieci (klawisz Z)
@@ -277,10 +277,10 @@ class Layout:
         s = self.scale
         m = round(16 * s)
         self.margin = m
-        self.header = pygame.Rect(m, m, w - 2 * m, round(58 * s))
+        self.header = pygame.Rect(m, m, w - 2 * m, round(40 * s))
         self.controls = pygame.Rect(m, h - m - round(64 * s), w - 2 * m, round(64 * s))
         top = self.header.bottom + round(8 * s)
-        rail_w = round(380 * s)
+        rail_w = round(300 * s)
         body_h = self.controls.top - round(10 * s) - top
         self.graph = pygame.Rect(m, top, w - 3 * m - rail_w, body_h)
         self.rail = pygame.Rect(self.graph.right + m, top, rail_w, body_h)
@@ -385,8 +385,10 @@ class Renderer:
         self.split = False
         self.overlay = pygame.Surface(size, pygame.SRCALPHA)
         self._positions = {}
-        self.narration_h = round(92 * self.layout.scale)
+        self.narration_h = round(8 * self.layout.scale)
         self.legend_h = round(40 * self.layout.scale)
+        # tabela statystyk pod grafem: nagłówek + jeden wiersz na fazę
+        self.table_h = round(14 * self.layout.scale) + (len(sim.phases) + 1) * self.fonts.small.get_linesize()
         rho = sim.config["rho"]
         # skala feromonu: maksimum śladu w danej fazie (porównujemy łącza w obrębie fazy)
         self.trail_high = [max((t for f in p.frames for t in trails(p, f, rho).values()), default=0.0) or 1.0
@@ -411,7 +413,8 @@ class Renderer:
 
     def graph_area(self):
         g = self.layout.graph
-        return pygame.Rect(g.x, g.y + self.narration_h, g.width, g.height - self.narration_h - self.legend_h)
+        return pygame.Rect(g.x, g.y + self.narration_h, g.width,
+                           g.height - self.narration_h - self.legend_h - self.table_h)
 
     def panels(self):
         area = self.graph_area()
@@ -647,8 +650,8 @@ class Renderer:
             if n in step.visited:
                 return DIJKSTRA
             if n in step.frontier:
-                return (120, 170, 230)
-            return (90, 90, 96)
+                return (120, 165, 225)
+            return (180, 180, 186)
         self.draw_nodes(surface, pos, phase, color)
         self.draw_failures(surface, pos, phase)
         self.draw_endpoints(surface, pos, rect)
@@ -659,23 +662,10 @@ class Renderer:
         text(surface, self.fonts.small, caption, (rect.x + 12, rect.bottom - 6), INK2, "bottomleft")
         pygame.draw.line(surface, BORDER, (rect.right - 1, rect.y + 8), (rect.right - 1, rect.bottom - 8))
 
-    def draw_narration(self, surface, tick):
-        g = self.layout.graph
-        s = self.layout.scale
-        title, body = narrate(self.sim, tick)
-        phase = self.sim.ticks[tick][0]
-        x, y = g.x + round(20 * s), g.y + round(14 * s)
-        color = FAIL if phase > 0 and self.sim.ticks[tick][1] == 0 else INK
-        text(surface, self.fonts.h2, title, (x, y), color)
-        y += self.fonts.h2.get_linesize() + 2
-        for line in wrap(self.fonts.small, body, g.width - round(40 * s))[:3]:
-            text(surface, self.fonts.small, line, (x, y), INK2)
-            y += self.fonts.small.get_linesize()
-
     def draw_legend(self, surface):
         g = self.layout.graph
         s = self.layout.scale
-        x, y = g.x + round(20 * s), g.bottom - self.legend_h // 2
+        x, y = g.x + round(20 * s), g.bottom - self.table_h - self.legend_h // 2
         items = [("ant", "mrówki"), ("ramp", "feromon"), ("route", "trasa ACO"),
                  ("opt", "optimum Dijkstry"), ("prev", "trasa sprzed awarii"), ("fail", "awaria")]
         if self.sim.status == "no_failure":
@@ -701,6 +691,55 @@ class Renderer:
             r = text(surface, self.fonts.small, label, (x + w + round(8 * s), y), INK2, "midleft")
             x = r.right + round(22 * s)
 
+    # tabela: Dijkstra i ACO w każdej fazie, tak jak widać je w bieżącym miejscu przebiegu
+    def table_rows(self, tick):
+        sim = self.sim
+        now, iteration = sim.ticks[tick]
+        rows = []
+        for k, phase in enumerate(sim.phases):
+            title = self.phase_name(k).lower()
+            if k > now:
+                rows.append((title, ["–"] * 8))
+                continue
+            opt = phase.optimum
+            frame = phase.frames[iteration] if k == now else phase.final
+            finished = k < now or iteration == phase.iterations
+            times = self.official.times[k] if self.official.times else None
+            ms = lambda v: "–" if v is None else f"{v:.2f}"  # noqa: E731
+            found = frame.best_cost is not None
+            g = gap(frame.best_cost, opt.cost) if found else None
+            rows.append((title, [
+                f"{opt.cost:.2f}", str(len(opt.path) - 1), "–" if times is None else f"{times.dijkstra_ms:.3f}",
+                f"{frame.best_cost:.2f}" if found else "–",
+                "–" if g is None else ("0%" if g < 1e-6 else f"+{g:.1f}%"),
+                str(len(frame.best_path) - 1) if found else "–",
+                f"{frame.best_iteration if found else '–'} / {phase.iterations}",
+                ms(times.stable_ms) if finished and times is not None else "–"]))
+        return rows
+
+    def draw_table(self, surface, tick):
+        g = self.layout.graph
+        s = self.layout.scale
+        font, line = self.fonts.small, self.fonts.small.get_linesize()
+        x0, right = g.x + round(20 * s), g.right - round(20 * s)
+        y = g.bottom - self.table_h
+        pygame.draw.line(surface, BORDER, (x0, y), (right, y))
+        y += round(6 * s)
+        # kolumny: (nagłówek, prawa krawędź jako ułamek szerokości, kolor)
+        columns = [("Dijkstra: koszt [ms]", 0.28, DIJKSTRA), ("skoki", 0.34, DIJKSTRA), ("czas [ms]", 0.43, DIJKSTRA),
+                   ("ACO: koszt [ms]", 0.57, ACO), ("od optimum", 0.69, ACO), ("skoki", 0.75, ACO),
+                   ("iteracja", 0.83, ACO), ("czas do trasy [ms]", 1.0, ACO)]
+        width = right - x0
+        text(surface, font, "faza", (x0, y), INK3)
+        for name_, edge, color in columns:
+            text(surface, font, name_, (x0 + edge * width, y), INK3, "topright")
+        y += line
+        for title, values in self.table_rows(tick):
+            text(surface, font, title, (x0, y), INK2)
+            for value, (_, edge, _) in zip(values, columns):
+                text(surface, font, value, (x0 + edge * width, y), INK, "topright")
+            y += line
+
     # kolumna: fazy, wskaźniki, wykres
     def rows(self, surface, x, y, width, items, font=None):
         """Wiersze "etykieta ... wartość" wyrównane do prawej krawędzi kolumny."""
@@ -723,81 +762,33 @@ class Renderer:
         rail = self.layout.rail
         s = self.layout.scale
         pygame.draw.rect(surface, SURFACE, rail, border_radius=10)
-        x, y = rail.x + round(18 * s), rail.y + round(12 * s)
+        x, y = rail.x + round(18 * s), rail.y + round(14 * s)
         width = rail.width - round(36 * s)
         phase_index, iteration = sim.ticks[tick]
         phase = sim.phases[phase_index]
         frame = phase.frames[iteration]
-        line = self.fonts.small.get_linesize()
-
-        # fazy: jedna linia na fazę, wynik po jej zakończeniu
-        for k in range(len(sim.phases)):
-            state = "done" if k < phase_index else ("now" if k == phase_index else "next")
-            color = {"done": INK2, "now": INK, "next": INK3}[state]
-            dot = ACO if state == "now" else (INK2 if state == "done" else BORDER)
-            pygame.draw.circle(surface, dot, (x + 6 * s, y + line / 2), round(5 * s))
-            finished = state == "done" or (state == "now" and iteration == phase.iterations)
-            result = short_result(sim, k) if finished else ""
-            room = width - round(20 * s) - self.fonts.small.size(result)[0] - round(8 * s)
-            text(surface, self.fonts.small, wrap(self.fonts.small, phase_title(sim, k), room)[0],
-                 (x + round(20 * s), y), color)
-            text(surface, self.fonts.small, result, (x + width, y), INK if finished else INK3, "topright")
-            y += line
-        notes = {"no_failure": "Brak awarii możliwej bez odcięcia celu dla tej pary.",
-                 "no_next_failure": "Sekwencja krótsza: każde kolejne łącze trasy odcinałoby cel."}
-        for note in wrap(self.fonts.small, notes.get(sim.status, ""), width) if sim.status in notes else []:
-            text(surface, self.fonts.small, note, (x, y), INK3)
-            y += line
-        y += round(6 * s)
-
-        # jakość: opóźnienie trasy w modelu sieci, nie czas obliczeń
-        y = self.section(surface, x, y, width, "Opóźnienie trasy (model sieci)")
         opt = phase.optimum
-        if frame.best_cost is None:
-            value, deviation, dev_color = ("–" if iteration == 0 else "brak trasy"), "–", INK3
-        else:
-            g = gap(frame.best_cost, opt.cost)
-            value = f"{frame.best_cost:.2f} ms"
-            within = frame.best_cost <= WITHIN * opt.cost
-            deviation = "0% (optimum)" if g < 1e-6 else f"+{g:.1f}%" + (" (≤ 5%)" if within else "")
-            dev_color = INK
-        r = text(surface, self.fonts.big, value, (x, y), ACO if frame.best_cost is not None else INK3)
-        if frame.best_path is not None:
-            text(surface, self.fonts.small, f"ACO · {len(frame.best_path) - 1} skoków", (x + width, r.bottom - 4),
-                 INK2, "bottomright")
+
+        text(surface, self.fonts.h2, self.phase_name(phase_index), (x, y))
+        y += self.fonts.h2.get_linesize()
+        text(surface, self.fonts.text, f"iteracja {iteration} / {phase.iterations}", (x, y), INK2)
+        y += self.fonts.text.get_linesize() + round(10 * s)
+
+        y = self.section(surface, x, y, width, "Koszt trasy")
+        found = frame.best_cost is not None
+        text(surface, self.fonts.big, f"{frame.best_cost:.2f} ms" if found else "–", (x, y), ACO if found else INK3)
+        text(surface, self.fonts.small, "ACO", (x + width, y + round(8 * s)), INK2, "topright")
         y += self.fonts.big.get_linesize()
-        y = self.rows(surface, x, y, width, [
-            ("Dijkstra (optimum)", f"{opt.cost:.2f} ms · {len(opt.path) - 1} skoków", DIJKSTRA),
-            ("odchylenie ACO od optimum", deviation, dev_color)])
-        y += round(6 * s)
-
-        # kolonia
-        y = self.section(surface, x, y, width, "Kolonia")
-        done = phase.frames[1:iteration + 1]
-        reached = sum(f.reached for f in done)
-        y = self.rows(surface, x, y, width, [
-            ("iteracja / budżet · mrówki", f"{iteration} / {phase.iterations} · {phase.ants}", INK),
-            ("do celu w tej iteracji", "–" if iteration == 0 else f"{frame.reached} z {phase.ants}", INK),
-            ("próby konstrukcji trasy / do celu", f"{len(done) * phase.ants} / {reached}", INK)])
-        y += round(6 * s)
-
-        # czas obliczeń tylko z oficjalnego pomiaru, osobno od tempa animacji
-        y = self.section(surface, x, y, width, "Czas obliczeń (pomiar, nie animacja)")
-        times = self.official.times[phase_index] if self.official.times else None
-        if times is None:
-            for note in wrap(self.fonts.small, "Brak oficjalnego pomiaru dla tego przebiegu.", width):
-                text(surface, self.fonts.small, note, (x, y), INK3)
-                y += line
+        text(surface, self.fonts.big, f"{opt.cost:.2f} ms", (x, y), DIJKSTRA)
+        text(surface, self.fonts.small, "Dijkstra", (x + width, y + round(8 * s)), INK2, "topright")
+        y += self.fonts.big.get_linesize() + round(4 * s)
+        if found:
+            g = gap(frame.best_cost, opt.cost)
+            deviation = "0% (optimum)" if g < 1e-6 else f"+{g:.1f}%"
         else:
-            ms = lambda v, missing: missing if v is None else f"{v:.2f} ms"  # noqa: E731
-            y = self.rows(surface, x, y, width, [
-                ("ACO: pierwsza trasa", ms(times.first_ms, "nie znaleziono"), INK),
-                ("ACO: trasa ≤ 5% od optimum", ms(times.adapt_ms, "nie osiągnięto"), INK),
-                ("ACO: końcowa trasa", ms(times.stable_ms, "–"), INK),
-                ("ACO: cały budżet", ms(times.total_ms, "–"), ACO),
-                ("Dijkstra", f"{times.dijkstra_ms:.3f} ms", DIJKSTRA),
-                ("ACO (budżet) / Dijkstra", f"×{times.total_ms / times.dijkstra_ms:,.0f}".replace(",", " "), INK)])
-        y += round(8 * s)
+            deviation = "–" if iteration == 0 else "brak trasy"
+        y = self.rows(surface, x, y, width, [("odchylenie ACO", deviation, INK)], self.fonts.text)
+        y += round(12 * s)
 
         chart = pygame.Rect(x, y, width, rail.bottom - y - round(10 * s))
         if chart.height > 80 * s:
@@ -806,7 +797,7 @@ class Renderer:
     def draw_chart(self, surface, rect, phase, iteration):
         """Odchylenie najlepszej trasy od optimum w bieżącej fazie; skala obejmuje wszystkie wartości fazy."""
         s = self.layout.scale
-        text(surface, self.fonts.small, "Odchylenie od optimum [%] w tej fazie", rect.topleft, INK2)
+        text(surface, self.fonts.small, "Zbieżność ACO (% od optimum)", rect.topleft, INK2)
         label_h = self.fonts.small.get_linesize()
         plot = pygame.Rect(rect.x + round(40 * s), rect.y + label_h + round(8 * s),
                            rect.width - round(46 * s), rect.height - 2 * label_h - round(12 * s))
@@ -849,49 +840,28 @@ class Renderer:
         text(surface, self.fonts.small, f"iteracja {phase.iterations}", (plot.right, plot.bottom + 2), INK3,
              "topright")
 
-    # nagłówek
-    def subtitle(self):
-        sim = self.sim
-        c = sim.config
-        config = f"ACO α {c['alpha']:g}, β {c['beta']:g}, ρ {c['rho']:g}, Q {c['q']:g}"
-        b = sim.budget
-        budget = f"{b['ants']}×{b['iterations']} przed, {b['reroute_ants']}×{b['reroute_iterations']} po awarii"
-        mode = ("3 kolejne awarie łączy" if sim.n_failures > 1 else
-                ("awaria łącza" if sim.failure_kind == "edge" else "awaria węzła"))
-        pair = f"para walidacyjna {sim.pair_index}" if sim.pair_index is not None else "para spoza walidacji"
-        return f"{mode} · wariant {sim.variant} · {config} · {budget} · seed {sim.seed} · {pair}"
+    def phase_name(self, k):
+        if k == 0:
+            return "Przed awarią"
+        return f"Po awarii {k}" if self.sim.n_failures > 1 else "Po awarii"
 
     def draw_header(self, surface):
         h = self.layout.header
         sim = self.sim
         title = f"{sim.topology}: {self.label(sim.source)} → {self.label(sim.target)}"
-        r = text(surface, self.fonts.title, title, (h.x + 4, h.y))
-        size = f"{sim.graph.number_of_nodes()} węzłów, {sim.graph.number_of_edges()} łączy"
-        text(surface, self.fonts.text, size, (r.right + round(14 * self.layout.scale), r.bottom - 3), INK2,
-             "bottomleft")
-        text(surface, self.fonts.small, self.subtitle(), (h.x + 4, h.bottom), INK2, "bottomleft")
-        official = self.official
-        badge = official.label + (" · zgodny z CSV" if official.checked else "")
-        if official.kind == "demo" and official.reasons:
-            badge += ": " + ", ".join(official.reasons)
-        image = self.fonts.badge.render(badge, True, PAGE)
-        rect = image.get_rect().inflate(round(22 * self.layout.scale), round(10 * self.layout.scale))
-        rect.topright = (h.right, h.y)
-        pygame.draw.rect(surface, DEMO if official.kind == "demo" else (205, 205, 210), rect,
-                         border_radius=rect.height // 2)
-        surface.blit(image, image.get_rect(center=rect.center))
+        text(surface, self.fonts.title, title, (h.x + 4, h.centery), INK, "midleft")
 
     def draw(self, surface, player, mouse=(-1, -1)):
         surface.fill(PAGE)
         tick = player.index
         self.draw_header(surface)
         pygame.draw.rect(surface, SURFACE, self.layout.graph, border_radius=10)
-        self.draw_narration(surface, tick)
         left, right = self.panels()
         if left is not None:
             self.draw_dijkstra(surface, left, tick)
         self.draw_aco(surface, right, tick, player.progress())
         self.draw_legend(surface)
+        self.draw_table(surface, tick)
         self.draw_rail(surface, tick)
         self.controls.draw(surface, player, mouse)
 
