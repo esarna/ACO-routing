@@ -24,6 +24,8 @@ class PhaseTime:
     stable_ms: float | None    # do końca iteracji, w której ACO znalazło końcową trasę (ocena po fakcie)
     total_ms: float            # cały budżet iteracji
     dijkstra_ms: float
+    first_ms: float | None = None   # pierwsza znaleziona trasa
+    adapt_ms: float | None = None   # pierwsza trasa najwyżej 5% droższa od optimum (None: nie osiągnięto)
 
 
 @dataclass
@@ -93,9 +95,10 @@ def rows_for(frame, sim):
 
 
 def time_of(row):
-    stable = row["time_ms"]
-    return PhaseTime(None if pd.isna(stable) else float(stable), float(row["total_time_ms"]),
-                     float(row["dijkstra_time_ms"]))
+    def value(column):
+        return None if pd.isna(row[column]) else float(row[column])
+    return PhaseTime(value("time_ms"), float(row["total_time_ms"]), float(row["dijkstra_time_ms"]),
+                     value("first_route_time_ms"), value("adaptation_time_ms"))
 
 
 def single_failure(sim, results, role):

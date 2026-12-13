@@ -11,12 +11,13 @@ awarii, para walidacyjna nr 0. Awaria jest wybierana z trasy Dijkstry, tak jak w
 z eksperymentu jest sprawdzany z CSV, pozostałe są oznaczane jako demonstracja. Gotowe scenariusze: DEMO.md.
 """
 import argparse
+from pathlib import Path
 
 from src.config import TOPOLOGIES
 from src.experiments.aco_multi_failure import FINAL_CONFIG, N_PAIRS, N_TUNING_PAIRS
 from src.experiments.aco_tuning import split_pairs
 from src.structures_and_data.topology import load_topology
-from src.visualization.app import DEFAULT_SIZE, SPEEDS, run
+from src.visualization.app import DEFAULT_SIZE, SPEEDS, run, screenshot
 from src.visualization.frames import RESEARCH_BUDGET, simulate
 
 
@@ -45,6 +46,10 @@ def parser():
     p.add_argument("--speed", type=float, default=None, help=f"iteracje na sekundę, zaokrąglane do {SPEEDS}")
     p.add_argument("--size", type=parse_size, default=DEFAULT_SIZE, help="rozmiar okna, np. 1600x900")
     p.add_argument("--play", action="store_true", help="odtwarzanie od razu po starcie")
+    p.add_argument("--screenshot", type=Path, default=None,
+                   help="zapisuje jedną klatkę do PNG zamiast otwierać okno (z --at, --dijkstra)")
+    p.add_argument("--at", default="0", help="klatka zrzutu: FAZA albo FAZA:ITERACJA (domyślnie koniec fazy 0)")
+    p.add_argument("--dijkstra", action="store_true", help="zrzut z panelem Dijkstry (jak klawisz D)")
 
     aco = p.add_argument_group("ACO (ustawienia spoza eksperymentów są oznaczane jako demonstracja)")
     aco.add_argument("--ants", type=int, default=RESEARCH_BUDGET["ants"], help="mrówki na iterację przed awarią")
@@ -92,7 +97,13 @@ def main(argv=None):
     p = parser()
     args = p.parse_args(argv)
     sim = build(args, p.error)
-    run(sim, args.size, args.speed, args.play)
+    if args.screenshot is None:
+        run(sim, args.size, args.speed, args.play)
+        return
+    phase, _, iteration = args.at.partition(":")
+    screenshot(sim, args.screenshot, int(phase), int(iteration) if iteration else None, size=args.size,
+               dijkstra=args.dijkstra)
+    print(f"Zapisano {args.screenshot}")
 
 
 if __name__ == "__main__":

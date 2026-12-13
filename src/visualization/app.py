@@ -9,7 +9,7 @@ import pygame
 
 from src.visualization.frames import trails
 from src.visualization.official import describe
-from src.visualization.story import WITHIN, gap, name, narrate, phase_result, phase_title
+from src.visualization.story import WITHIN, gap, name, narrate, phase_title, short_result
 
 DEFAULT_SIZE = (1280, 800)
 SPEEDS = [1, 2, 4, 8, 15, 30]            # iteracje na sekundę
@@ -38,7 +38,6 @@ ROUTE = (245, 245, 245)
 ANT = (255, 236, 196)
 PHEROMONE_LOW = (92, 64, 8)
 PHEROMONE_HIGH = (255, 196, 70)
-CHART_TOP = 30.0                         # wykres zbieżności: wyżej niż 30% rysujemy na górnej krawędzi
 MIN_TRAIL = 0.03                         # ślad słabszy niż 3% maksimum w fazie nie jest rysowany
 ZOOM_CONTEXT, ZOOM_MAX = 0.45, 3.0         # przybliżenie: co najmniej 45% sieci w każdym wymiarze, najwyżej 3x
 ZOOM_BELOW = 0.2                         # przybliżenie na starcie, gdy obszar tras < 20% obszaru sieci (klawisz Z)
@@ -154,6 +153,20 @@ def zoom_to(pos, nodes, rect, padding):
     return {n: (inner.centerx + (x - cx) * scale, inner.centery + (y - cy) * scale) for n, (x, y) in pos.items()}
 
 
+def nice_top(value):
+    """Górna granica osi: najmniejsza "okrągła" liczba nie mniejsza niż wartość (co najmniej 10%)."""
+    value = max(value, 10.0)
+    step = 10 ** math.floor(math.log10(value))
+    for k in (1, 2, 2.5, 5, 10):
+        if k * step >= value - 1e-9:
+            return k * step
+    return 10 * step
+
+
+def axis_ticks(top):
+    return [top / 2, top]
+
+
 def path_edges(path):
     return [] if path is None else list(zip(path, path[1:]))
 
@@ -267,7 +280,7 @@ class Layout:
         self.header = pygame.Rect(m, m, w - 2 * m, round(58 * s))
         self.controls = pygame.Rect(m, h - m - round(64 * s), w - 2 * m, round(64 * s))
         top = self.header.bottom + round(8 * s)
-        rail_w = round(340 * s)
+        rail_w = round(380 * s)
         body_h = self.controls.top - round(10 * s) - top
         self.graph = pygame.Rect(m, top, w - 3 * m - rail_w, body_h)
         self.rail = pygame.Rect(self.graph.right + m, top, rail_w, body_h)
@@ -499,16 +512,17 @@ class Renderer:
             end = hops if progress is None else progress * hops
             whole = int(end)
             for a, b in zip(points[:whole], points[1:whole + 1]):
-                pygame.draw.line(self.overlay, (*ANT, 120 if reached else 70), a, b, max(1, round(2 * s)))
+                pygame.draw.line(self.overlay, (*ANT, 170 if reached else 90), a, b, max(1, round(2 * s)))
             if progress is not None:
                 head = points[min(whole, hops)]
                 if whole < hops:
                     frac = end - whole
                     a, b = points[whole], points[whole + 1]
                     head = (a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac)
-                    pygame.draw.line(self.overlay, (*ANT, 120), a, head, max(1, round(2 * s)))
-                pygame.draw.circle(self.overlay, (*ANT, 255 if reached or whole < hops else 120), head,
-                                   max(2, round(3.5 * s)))
+                    pygame.draw.line(self.overlay, (*ANT, 170), a, head, max(1, round(2 * s)))
+                alpha = 255 if reached or whole < hops else 120
+                pygame.draw.circle(self.overlay, (*PAGE, alpha), head, max(3, round(6 * s)))
+                pygame.draw.circle(self.overlay, (*ANT, alpha), head, max(2, round(4.5 * s)))
         surface.blit(self.overlay, (0, 0))
 
     def draw_nodes(self, surface, pos, phase, highlight=None):
@@ -587,13 +601,14 @@ class Renderer:
         self.draw_pheromone(surface, pos, phase, frame)
         if phase_index > 0:
             self.draw_previous(surface, pos, sim.phases[phase_index - 1].final.best_path)
+        self.draw_optimum(surface, pos, phase.optimum.path)
+        self.draw_route(surface, pos, frame.best_path)
+        self.draw_nodes(surface, pos, phase)
+        # mrówki na wierzchu, żeby było je widać także na trasie ACO
         if progress is not None:
             self.draw_ants(surface, pos, phase.frames[iteration + 1].walks, progress)
         elif frame.walks:
             self.draw_ants(surface, pos, frame.walks, None)
-        self.draw_optimum(surface, pos, phase.optimum.path)
-        self.draw_route(surface, pos, frame.best_path)
-        self.draw_nodes(surface, pos, phase)
         self.draw_failures(surface, pos, phase)        # krzyżyki łączy przy S/T są odsunięte od końców
         self.draw_endpoints(surface, pos, rect)
         surface.set_clip(None)
@@ -687,120 +702,133 @@ class Renderer:
             x = r.right + round(22 * s)
 
     # kolumna: fazy, wskaźniki, wykres
+    def rows(self, surface, x, y, width, items, font=None):
+        """Wiersze "etykieta ... wartość" wyrównane do prawej krawędzi kolumny."""
+        font = font or self.fonts.small
+        for label, value, color in items:
+            text(surface, font, label, (x, y), INK2)
+            text(surface, font, value, (x + width, y), color, "topright")
+            y += font.get_linesize()
+        return y
+
+    def section(self, surface, x, y, width, title):
+        s = self.layout.scale
+        pygame.draw.line(surface, BORDER, (x, y), (x + width, y))
+        y += round(8 * s)
+        text(surface, self.fonts.badge, title.upper(), (x, y), INK3)
+        return y + self.fonts.badge.get_linesize() + round(2 * s)
+
     def draw_rail(self, surface, tick):
         sim = self.sim
         rail = self.layout.rail
         s = self.layout.scale
         pygame.draw.rect(surface, SURFACE, rail, border_radius=10)
-        x, y = rail.x + round(18 * s), rail.y + round(14 * s)
+        x, y = rail.x + round(18 * s), rail.y + round(12 * s)
         width = rail.width - round(36 * s)
         phase_index, iteration = sim.ticks[tick]
         phase = sim.phases[phase_index]
         frame = phase.frames[iteration]
+        line = self.fonts.small.get_linesize()
 
-        text(surface, self.fonts.h2, "Przebieg", (x, y))
-        y += self.fonts.h2.get_linesize() + round(6 * s)
+        # fazy: jedna linia na fazę, wynik po jej zakończeniu
         for k in range(len(sim.phases)):
             state = "done" if k < phase_index else ("now" if k == phase_index else "next")
             color = {"done": INK2, "now": INK, "next": INK3}[state]
             dot = ACO if state == "now" else (INK2 if state == "done" else BORDER)
-            pygame.draw.circle(surface, dot, (x + 7 * s, y + self.fonts.small.get_linesize() / 2), round(5 * s))
-            title = phase_title(sim, k)
-            line = wrap(self.fonts.small, title, width - round(22 * s))[0]
-            text(surface, self.fonts.small, line, (x + round(22 * s), y), color)
-            y += self.fonts.small.get_linesize()
-            if state == "done" or (state == "now" and iteration == phase.iterations):
-                text(surface, self.fonts.small, f"ACO: {phase_result(sim, k)}", (x + round(22 * s), y), INK3)
-                y += self.fonts.small.get_linesize()
-            y += round(4 * s)
-        if sim.status == "no_failure":
-            for line in wrap(self.fonts.small, "Brak awarii możliwej bez odcięcia celu dla tej pary.", width):
-                text(surface, self.fonts.small, line, (x, y), INK3)
-                y += self.fonts.small.get_linesize()
-        elif sim.status == "no_next_failure":
-            for line in wrap(self.fonts.small, "Sekwencja krótsza: każde kolejne łącze trasy odcinałoby cel.",
-                             width):
-                text(surface, self.fonts.small, line, (x, y), INK3)
-                y += self.fonts.small.get_linesize()
+            pygame.draw.circle(surface, dot, (x + 6 * s, y + line / 2), round(5 * s))
+            finished = state == "done" or (state == "now" and iteration == phase.iterations)
+            result = short_result(sim, k) if finished else ""
+            room = width - round(20 * s) - self.fonts.small.size(result)[0] - round(8 * s)
+            text(surface, self.fonts.small, wrap(self.fonts.small, phase_title(sim, k), room)[0],
+                 (x + round(20 * s), y), color)
+            text(surface, self.fonts.small, result, (x + width, y), INK if finished else INK3, "topright")
+            y += line
+        notes = {"no_failure": "Brak awarii możliwej bez odcięcia celu dla tej pary.",
+                 "no_next_failure": "Sekwencja krótsza: każde kolejne łącze trasy odcinałoby cel."}
+        for note in wrap(self.fonts.small, notes.get(sim.status, ""), width) if sim.status in notes else []:
+            text(surface, self.fonts.small, note, (x, y), INK3)
+            y += line
         y += round(6 * s)
-        pygame.draw.line(surface, BORDER, (x, y), (x + width, y))
-        y += round(12 * s)
 
-        # opóźnienie trasy w modelu sieci (ms), nie czas obliczeń
-        text(surface, self.fonts.small, "Opóźnienie trasy ACO (model sieci)", (x, y), INK2)
-        y += self.fonts.small.get_linesize()
-        if frame.best_cost is None and iteration == 0:
-            text(surface, self.fonts.big, "–", (x, y))
-        elif frame.best_cost is None:
-            text(surface, self.fonts.big, "brak trasy", (x, y))
+        # jakość: opóźnienie trasy w modelu sieci, nie czas obliczeń
+        y = self.section(surface, x, y, width, "Opóźnienie trasy (model sieci)")
+        opt = phase.optimum
+        if frame.best_cost is None:
+            value, deviation, dev_color = ("–" if iteration == 0 else "brak trasy"), "–", INK3
         else:
-            text(surface, self.fonts.big, f"{frame.best_cost:.2f} ms", (x, y))
+            g = gap(frame.best_cost, opt.cost)
+            value = f"{frame.best_cost:.2f} ms"
+            within = frame.best_cost <= WITHIN * opt.cost
+            deviation = "0% (optimum)" if g < 1e-6 else f"+{g:.1f}%" + (" (≤ 5%)" if within else "")
+            dev_color = INK
+        r = text(surface, self.fonts.big, value, (x, y), ACO if frame.best_cost is not None else INK3)
+        if frame.best_path is not None:
+            text(surface, self.fonts.small, f"ACO · {len(frame.best_path) - 1} skoków", (x + width, r.bottom - 4),
+                 INK2, "bottomright")
         y += self.fonts.big.get_linesize()
-        detail = f"optimum Dijkstry {phase.optimum.cost:.2f} ms"
-        if frame.best_cost is not None:
-            g = gap(frame.best_cost, phase.optimum.cost)
-            detail += f" · +{g:.1f}%" + (" (≤ 5%)" if frame.best_cost <= WITHIN * phase.optimum.cost else "")
-        text(surface, self.fonts.small, detail, (x, y), INK2)
-        y += self.fonts.small.get_linesize() + round(10 * s)
+        y = self.rows(surface, x, y, width, [
+            ("Dijkstra (optimum)", f"{opt.cost:.2f} ms · {len(opt.path) - 1} skoków", DIJKSTRA),
+            ("odchylenie ACO od optimum", deviation, dev_color)])
+        y += round(6 * s)
 
-        # iteracja i budżet
-        text(surface, self.fonts.small, "Iteracja / budżet", (x, y), INK2)
-        y += self.fonts.small.get_linesize()
-        text(surface, self.fonts.big, f"{iteration} / {phase.iterations}", (x, y))
-        y += self.fonts.big.get_linesize()
-        ants = f"{phase.ants} mrówek na iterację"
-        if iteration > 0:
-            ants += f" · do celu doszło {frame.reached}"
-        text(surface, self.fonts.small, ants, (x, y), INK2)
-        y += self.fonts.small.get_linesize() + round(10 * s)
+        # kolonia
+        y = self.section(surface, x, y, width, "Kolonia")
+        done = phase.frames[1:iteration + 1]
+        reached = sum(f.reached for f in done)
+        y = self.rows(surface, x, y, width, [
+            ("iteracja / budżet · mrówki", f"{iteration} / {phase.iterations} · {phase.ants}", INK),
+            ("do celu w tej iteracji", "–" if iteration == 0 else f"{frame.reached} z {phase.ants}", INK),
+            ("próby konstrukcji trasy / do celu", f"{len(done) * phase.ants} / {reached}", INK)])
+        y += round(6 * s)
 
-        # czas obliczeń tylko z oficjalnego pomiaru
-        text(surface, self.fonts.small, "Czas obliczeń (oficjalny pomiar)", (x, y), INK2)
-        y += self.fonts.small.get_linesize()
+        # czas obliczeń tylko z oficjalnego pomiaru, osobno od tempa animacji
+        y = self.section(surface, x, y, width, "Czas obliczeń (pomiar, nie animacja)")
         times = self.official.times[phase_index] if self.official.times else None
         if times is None:
-            lines = wrap(self.fonts.small, "brak pomiaru dla tego przebiegu; czas animacji nie jest czasem "
-                                           "obliczeń", width)
-            color = INK3
+            for note in wrap(self.fonts.small, "Brak oficjalnego pomiaru dla tego przebiegu.", width):
+                text(surface, self.fonts.small, note, (x, y), INK3)
+                y += line
         else:
-            stable = "–" if times.stable_ms is None else f"{times.stable_ms:.1f} ms"
-            lines = [f"ACO: końcowa trasa po {stable}", f"cały budżet {times.total_ms:.1f} ms",
-                     f"Dijkstra {times.dijkstra_ms:.3f} ms"]
-            color = INK
-        for line in lines[:3]:
-            text(surface, self.fonts.small, line, (x, y), color)
-            y += self.fonts.small.get_linesize()
-        y += round(10 * s)
+            ms = lambda v, missing: missing if v is None else f"{v:.2f} ms"  # noqa: E731
+            y = self.rows(surface, x, y, width, [
+                ("ACO: pierwsza trasa", ms(times.first_ms, "nie znaleziono"), INK),
+                ("ACO: trasa ≤ 5% od optimum", ms(times.adapt_ms, "nie osiągnięto"), INK),
+                ("ACO: końcowa trasa", ms(times.stable_ms, "–"), INK),
+                ("ACO: cały budżet", ms(times.total_ms, "–"), ACO),
+                ("Dijkstra", f"{times.dijkstra_ms:.3f} ms", DIJKSTRA),
+                ("ACO (budżet) / Dijkstra", f"×{times.total_ms / times.dijkstra_ms:,.0f}".replace(",", " "), INK)])
+        y += round(8 * s)
 
-        chart = pygame.Rect(x, y, width, rail.bottom - y - round(14 * s))
-        if chart.height > 90 * s:
+        chart = pygame.Rect(x, y, width, rail.bottom - y - round(10 * s))
+        if chart.height > 80 * s:
             self.draw_chart(surface, chart, phase, iteration)
 
     def draw_chart(self, surface, rect, phase, iteration):
-        """Odstęp najlepszej trasy od optimum w bieżącej fazie (bez łączenia z innymi fazami)."""
+        """Odchylenie najlepszej trasy od optimum w bieżącej fazie; skala obejmuje wszystkie wartości fazy."""
         s = self.layout.scale
-        text(surface, self.fonts.small, "Odstęp od optimum w tej fazie", rect.topleft, INK2)
-        plot = pygame.Rect(rect.x + round(40 * s), rect.y + self.fonts.small.get_linesize() + round(8 * s),
-                           rect.width - round(46 * s), rect.height - self.fonts.small.get_linesize()
-                           - round(8 * s) - self.fonts.small.get_linesize() - round(4 * s))
+        text(surface, self.fonts.small, "Odchylenie od optimum [%] w tej fazie", rect.topleft, INK2)
+        label_h = self.fonts.small.get_linesize()
+        plot = pygame.Rect(rect.x + round(40 * s), rect.y + label_h + round(8 * s),
+                           rect.width - round(46 * s), rect.height - 2 * label_h - round(12 * s))
         opt = phase.optimum.cost
         gaps = [gap(f.best_cost, opt) for f in phase.frames if f.best_cost is not None]
-        top = min(CHART_TOP, max(10.0, math.ceil(max(gaps, default=10) / 5) * 5))
+        top = nice_top(max(gaps, default=0.0))
 
         def to_y(value):
-            return plot.bottom - min(value, top) / top * plot.height
+            return plot.bottom - value / top * plot.height
 
         def to_x(it):
             return plot.x + it / max(phase.iterations, 1) * plot.width
 
+        for value in axis_ticks(top):
+            y = to_y(value)
+            pygame.draw.line(surface, RAISED, (plot.x, y), (plot.right, y))
+            text(surface, self.fonts.small, f"{value:g}", (plot.x - 6, y), INK3, "midright")
         pygame.draw.line(surface, BORDER, plot.bottomleft, plot.bottomright)
         dashed(surface, DIJKSTRA, (plot.x, to_y(0)), (plot.right, to_y(0)), max(2, round(2 * s)), round(7 * s),
                round(4 * s))
-        dashed(surface, INK3, (plot.x, to_y(5)), (plot.right, to_y(5)), 1, round(3 * s), round(4 * s))
-        text(surface, self.fonts.small, "0%", (plot.x - 6, to_y(0)), DIJKSTRA, "midright")
-        text(surface, self.fonts.small, "5%", (plot.x - 6, to_y(5)), INK3, "midright")
-        text(surface, self.fonts.small, f"{'≥' if max(gaps, default=0) > top else ''}{top:g}%", (plot.x - 6, plot.y),
-             INK3, "midright")
+        dashed(surface, INK2, (plot.x, to_y(5)), (plot.right, to_y(5)), 1, round(3 * s), round(4 * s))
+        text(surface, self.fonts.small, "5%", (plot.right - 2, to_y(5) - 1), INK2, "bottomright")
         points = []
         for f in phase.frames[1:iteration + 1]:
             if f.best_cost is None:
@@ -809,14 +837,17 @@ class Renderer:
             if points:
                 points.append((to_x(f.iteration), points[-1][1]))
             points.append((to_x(f.iteration), y))
+        if not points and iteration > 0:
+            text(surface, self.fonts.small, "ACO bez trasy w tej fazie", plot.center, INK3, "center")
         if len(points) == 1:
             pygame.draw.circle(surface, ACO, points[0], round(3 * s))
         elif points:
             pygame.draw.lines(surface, ACO, False, points, max(2, round(3 * s)))
         cursor = to_x(iteration)
         pygame.draw.line(surface, INK3, (cursor, plot.y), (cursor, plot.bottom))
-        text(surface, self.fonts.small, "iteracja", (plot.right, plot.bottom + 2), INK3, "topright")
         text(surface, self.fonts.small, "0", (plot.x, plot.bottom + 2), INK3, "topleft")
+        text(surface, self.fonts.small, f"iteracja {phase.iterations}", (plot.right, plot.bottom + 2), INK3,
+             "topright")
 
     # nagłówek
     def subtitle(self):
@@ -834,7 +865,10 @@ class Renderer:
         h = self.layout.header
         sim = self.sim
         title = f"{sim.topology}: {self.label(sim.source)} → {self.label(sim.target)}"
-        text(surface, self.fonts.title, title, (h.x + 4, h.y))
+        r = text(surface, self.fonts.title, title, (h.x + 4, h.y))
+        size = f"{sim.graph.number_of_nodes()} węzłów, {sim.graph.number_of_edges()} łączy"
+        text(surface, self.fonts.text, size, (r.right + round(14 * self.layout.scale), r.bottom - 3), INK2,
+             "bottomleft")
         text(surface, self.fonts.small, self.subtitle(), (h.x + 4, h.bottom), INK2, "bottomleft")
         official = self.official
         badge = official.label + (" · zgodny z CSV" if official.checked else "")
@@ -913,6 +947,28 @@ def handle_button(player, name_):
         player.change_speed(-1)
     elif name_ == "faster":
         player.change_speed(1)
+
+
+def screenshot(sim, path, phase=0, iteration=None, ants=0.5, size=DEFAULT_SIZE, dijkstra=False):
+    """Zapisuje jedną klatkę do pliku PNG bez otwierania okna.
+
+    iteration None: koniec fazy. ants: postęp ruchu mrówek następnej iteracji (0..1), None: bez ruchu.
+    """
+    pygame.init()
+    surface = pygame.Surface(size)
+    renderer = Renderer(sim, size)
+    renderer.split = dijkstra
+    player = Player(sim)
+    phase = min(phase, len(sim.phases) - 1)
+    last = sim.phases[phase].iterations
+    iteration = last if iteration is None else min(iteration, last)
+    player.seek(sim.phase_start(phase) + iteration)
+    if ants is not None and iteration < last:
+        player.playing = True
+        player.elapsed = player.hold() + ants / player.speed
+    renderer.draw(surface, player)
+    pygame.image.save(surface, str(path))
+    pygame.quit()
 
 
 def run(sim, size=DEFAULT_SIZE, speed=None, play=False):

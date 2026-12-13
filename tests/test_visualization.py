@@ -391,3 +391,33 @@ def test_demo_commands_build(command):
     args = p.parse_args(shlex.split(command)[2:])
     sim = run_visualization.build(args, p.error)
     assert sim.phases and sim.ticks
+
+
+def test_official_times_include_first_route_and_threshold():
+    """Czasy w panelu pochodzą z kolumn pomiaru: pierwsza trasa <= próg 5% <= cały budżet."""
+    sim = sim_for("Geant2010", 1, "edge", 3, "warm", 0)
+    times = official.describe(sim, RESULTS).times
+    if not (RESULTS / "aco_multi_failure_raw.csv").exists():
+        pytest.skip("brak wyników")
+    for t in times:
+        assert t.first_ms is not None and t.first_ms <= t.total_ms
+        assert t.adapt_ms is None or t.first_ms <= t.adapt_ms <= t.total_ms
+
+
+def test_chart_axis_covers_all_values():
+    """Skala wykresu nie ucina dużych odchyleń (dawniej górna granica 30%)."""
+    from src.visualization.app import axis_ticks, nice_top
+    assert nice_top(0) == 10 and nice_top(4) == 10
+    for value in (12, 30.1, 47, 99, 250, 1234):
+        top = nice_top(value)
+        assert value <= top <= 2.5 * value
+        assert axis_ticks(top)[-1] == top
+
+
+def test_screenshot_renders_without_window(tmp_path):
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    from src.visualization.app import screenshot
+    sim = sim_for("Ans", 0)
+    path = tmp_path / "frame.png"
+    screenshot(sim, path, phase=1, iteration=3)
+    assert path.stat().st_size > 10_000

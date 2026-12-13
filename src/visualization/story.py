@@ -41,6 +41,15 @@ def phase_result(sim, k):
     return gap_text(final.best_cost, phase.optimum.cost)
 
 
+def short_result(sim, k):
+    """Wynik fazy w kilku znakach (lista faz w panelu)."""
+    phase = sim.phases[k]
+    if phase.final.best_cost is None:
+        return "brak trasy"
+    value = gap(phase.final.best_cost, phase.optimum.cost)
+    return "= optimum" if value < 1e-6 else f"+{value:.1f}%"
+
+
 def narrate(sim, tick):
     """(tytuł, opis) dla bieżącej klatki."""
     phase_index, iteration = sim.ticks[tick]
