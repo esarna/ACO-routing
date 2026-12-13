@@ -4,6 +4,7 @@
     python run_experiments.py --skip-existing       # tylko to, czego brakuje w results/, potem analiza
     python run_experiments.py --only tuning analysis
     python run_experiments.py --quick               # szybka próba strojenia, zapis do results/quick/
+    python run_experiments.py --only tuning --workers 2 --resume   # wznowienie przerwanego strojenia
 """
 import argparse
 import subprocess
@@ -46,12 +47,15 @@ def main():
     parser.add_argument("--skip-existing", action="store_true",
                         help="pomija kroki, których wszystkie pliki już są (nie sprawdza, czy kod się zmienił)")
     parser.add_argument("--quick", action="store_true", help="tylko szybka próba strojenia z analizą")
-    parser.add_argument("--workers", type=int, help="liczba procesów w kroku tuning")
+    parser.add_argument("--workers", type=int, help="liczba procesów w kroku tuning (domyślnie 1)")
+    parser.add_argument("--resume", action="store_true",
+                        help="krok tuning: pomija zapisane, kompletne i zgodne części (results/aco_tuning_parts/)")
     args = parser.parse_args()
     if args.quick and (args.only or args.skip_existing):
         parser.error("--quick nie łączy się z --only ani --skip-existing")
 
     workers = ["--workers", str(args.workers)] if args.workers else []
+    workers += ["--resume"] if args.resume else []
     if args.quick:
         run_module("aco_tuning", "--quick", *workers)
         run_module("analysis", "--results", "results/quick")

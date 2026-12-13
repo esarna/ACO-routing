@@ -22,6 +22,7 @@ from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.ticker import PercentFormatter
 
 from src.config import TOPOLOGIES
+from src.experiments.aco_tuning import OFAT_ROLE
 from src.metrics import OPTIMAL_RATIO
 
 WITHIN = 1.05
@@ -30,7 +31,7 @@ PINK = "#d6409f"
 INK, MUTED, GRID = "#191919", "#666666", "#e4e4e7"
 SEQUENTIAL = LinearSegmentedColormap.from_list("blues", ["#eef5fd", "#257de0", "#0b3d78"])
 TOPOLOGY_COLORS = dict(zip(TOPOLOGIES, (BLUE, ORANGE, AQUA)))
-ROLE_COLORS = {"bazowa": GRAY, "alpha=0.5 (OFAT)": BLUE, "nastrojone ACO": ORANGE, "bez feromonu": AQUA,
+ROLE_COLORS = {"bazowa": GRAY, OFAT_ROLE: BLUE, "nastrojone ACO": ORANGE, "bez feromonu": AQUA,
                "bez feromonu, to samo beta": PINK}
 ROLES = list(ROLE_COLORS)
 ROLE_MARKERS = dict(zip(ROLES, "osD^v"))       # kształt, żeby konfiguracji nie rozróżniał sam kolor
@@ -82,6 +83,16 @@ def iteration(frame):
 def points(values):
     mean, low, high = (100 * v for v in values)
     return f"{mean:+.1f} p.p. [{low:+.1f}; {high:+.1f}]"
+
+
+def role_labels(raw):
+    """Podpisy ról. Rola OFAT dostaje nazwę od zmiany, którą faktycznie wybrano (różnica względem bazowej)."""
+    if "config" not in raw:
+        return {role: role for role in ROLES}
+    configs = raw.drop_duplicates("role").set_index("role")["config"]
+    base, ofat = (dict(item.split("=") for item in configs[role].split()) for role in ("bazowa", OFAT_ROLE))
+    change = ", ".join(f"{name}={value}" for name, value in ofat.items() if base.get(name) != value)
+    return {role: f"OFAT: {change or 'bez zmian'}" if role == OFAT_ROLE else role for role in ROLES}
 
 
 def md_table(rows):
@@ -349,8 +360,9 @@ def validation_section(report):
         return
     keys = [*CLUSTER, "seed", "failure_kind"]
     configs = raw.drop_duplicates("role").set_index("role")["config"]
+    labels = role_labels(raw)
     report.add("## 5. Walidacja na nowych parach\n",
-               md_table([{"rola": role, "konfiguracja": configs[role]} for role in ROLES]))
+               md_table([{"rola": labels[role], "konfiguracja": configs[role]} for role in ROLES]))
 
     rows, differences, memory = [], [], []
     fig, axes = panels(len(TOPOLOGIES), height=4.4, sharey=True)
@@ -361,7 +373,7 @@ def validation_section(report):
         part = raw[raw["topology"] == topology]
         groups = {key: group for key, group in part.groupby(["role", "phase"])}
         for role in ROLES:
-            row = {"topologia": topology, "rola": role}
+            row = {"topologia": topology, "rola": labels[role]}
             for phase, name in PHASES.items():
                 group = groups[role, phase]
                 mean, low, high = bootstrap_mean(group, "within_5")
@@ -370,7 +382,7 @@ def validation_section(report):
                             color=phase_colors[phase], markersize=7, elinewidth=1.5,
                             label=name if role == ROLES[0] else None)
             rows.append(row)
-            memory.append({"topologia": topology, "rola": role, "warm − cold": points(
+            memory.append({"topologia": topology, "rola": labels[role], "warm − cold": points(
                 paired_difference(groups[role, "after_warm"], groups[role, "after_cold"], keys))})
         for phase in ("before", "after_warm"):
             tuned = groups["nastrojone ACO", phase]
@@ -382,7 +394,7 @@ def validation_section(report):
                     paired_difference(tuned, groups["bez feromonu, to samo beta", phase], keys)),
             })
         ax.set(title=topology, xlabel="within_5", xlim=(0, 1.02))
-        ax.set_yticks(list(y.values()), list(y))
+        ax.set_yticks(list(y.values()), [labels[role] for role in y])
         percent_axis(ax.xaxis)
     fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="outside lower center", ncols=3)
     finish(fig, "Walidacja: within_5 z 95% przedziałem")
@@ -401,7 +413,7 @@ def validation_section(report):
             for role, color in ROLE_COLORS.items():
                 group = part[part["role"] == role]
                 ax.plot(checkpoints, [group[f"within_5_at_{c}"].mean() for c in checkpoints], marker="o",
-                        markersize=5, color=color, label=role)
+                        markersize=5, color=color, label=labels[role])
             ax.set(title=f"{topology}, {PHASES[phase]}", xscale="log", ylim=(0, 1.02))
             ax.set_xticks(checkpoints, [str(c) for c in checkpoints])
             ax.minorticks_off()
@@ -424,6 +436,7 @@ def time_section(report):
     if "max_iterations" not in raw or set(raw["role"]) != set(ROLES):
         report.missing.append("aco_tuning_time.csv w nowym formacie (uruchom krok tuning)")
         return
+    labels = role_labels(raw)
 
     def ms(value):
         return "–" if pd.isna(value) else f"{value:.3g}"
@@ -432,7 +445,7 @@ def time_section(report):
     rows = []
     fig, axes = plt.subplots(len(phases), len(TOPOLOGIES), figsize=(12.9, 7), layout="constrained",
                              sharex=True, sharey=True)
-    names = ["Dijkstra", *ROLES]
+    names = ["Dijkstra", *(labels[role] for role in ROLES)]
     for line, phase in zip(axes, phases):
         for ax, topology in zip(line, TOPOLOGIES):
             part = raw[(raw["topology"] == topology) & (raw["phase"] == phase)]
@@ -443,7 +456,7 @@ def time_section(report):
                 stable = group["time_ms"].median()
                 points_to_draw.append((role, ROLE_COLORS[role], stable, group["first_route_time_ms"].median()))
                 rows.append({
-                    "topologia": topology, "faza": PHASES[phase], "konfiguracja": role,
+                    "topologia": topology, "faza": PHASES[phase], "konfiguracja": labels[role],
                     "Dijkstra [ms]": ms(reference),
                     "znaleziona trasa": pct(group["time_ms"].notna().mean()),
                     "pierwsza trasa [ms]": ms(group["first_route_time_ms"].median()),
@@ -492,6 +505,7 @@ def value_section(report):
     raw = pd.read_csv(path, dtype={"source": str, "target": str}) if path.exists() else pd.DataFrame()
     if "max_iterations" not in raw or set(raw["role"]) != set(ROLES):
         return      # brak pliku lub stary format zgłasza już time_section()
+    labels = role_labels(raw)
     raw["good"] = raw["adaptation_time_ms"].notna()
     # nieudany przebieg kosztuje cały budżet iteracji
     raw["spent_ms"] = raw["adaptation_time_ms"].fillna(raw["total_time_ms"])
@@ -510,12 +524,12 @@ def value_section(report):
                 mean, low, high = bootstrap_mean(group, "good")
                 slowdown = group["time_ms"].median() / group["dijkstra_time_ms"].median()
                 ax.errorbar(slowdown, mean, yerr=[[mean - low], [high - mean]], fmt=ROLE_MARKERS[role],
-                            color=color, markersize=8, elinewidth=1.2, markeredgecolor="white", label=role)
+                            color=color, markersize=8, elinewidth=1.2, markeredgecolor="white", label=labels[role])
                 successes = group["good"].sum()
                 expected = (group["spent_ms"].sum() / successes / group["dijkstra_time_ms"].mean()
                             if successes else None)
                 rows.append({
-                    "topologia": topology, "faza": PHASES[phase], "konfiguracja": role,
+                    "topologia": topology, "faza": PHASES[phase], "konfiguracja": labels[role],
                     "przebiegi": len(group),
                     "trasa do 5% od optimum": f"{pct(mean)} [{pct(low)}; {pct(high)}]",
                     "stabilizacja / Dijkstra": "–" if pd.isna(slowdown) else f"{slowdown:.0f}×",

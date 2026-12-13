@@ -6,7 +6,7 @@ import pytest
 from src.config import TOPOLOGIES
 from src.experiments.aco_parameters import BASELINE as OFAT_BASELINE
 from src.experiments.aco_parameters import build_scenarios, run_configuration
-from src.experiments.aco_tuning import (BASELINE, GRID, PARAMS, config_name, grid_configurations, rank_configurations,
+from src.experiments.aco_tuning import (BASELINE, GRID, OFAT_ROLE, PARAMS, config_name, grid_configurations, rank_configurations,
                                         measure_time, result_fields, run_task, select_configurations, split_pairs,
                                         summarize)
 from src.experiments.analysis import bootstrap_mean, paired_difference
@@ -113,7 +113,9 @@ def test_selection_keeps_aco_and_control_separate():
         {"topology": "Ans", "phase": phase, "config": config_name(config), **config, "found": True,
          "within_5": score, "optimal": score, "cost_ratio": 1.0}
         for config, score in zip(configs, scores) for phase in ("before", "after_warm")])
-    selected = select_configurations(rank_configurations(summarize(raw)))
+    ofat = {**BASELINE, "beta": 1.0, "reroute_ants": 10, "config": "beta=1.0"}
+    selected = select_configurations(rank_configurations(summarize(raw)), ofat)
+    assert selected[OFAT_ROLE] == {**BASELINE, "beta": 1.0}
     assert selected["nastrojone ACO"] == {name: configs[1][name] for name in PARAMS}
     assert selected["bez feromonu"]["alpha"] == 0
     same_beta = selected["bez feromonu, to samo beta"]
@@ -132,3 +134,24 @@ def test_paired_difference_uses_matching_runs():
     left = pd.DataFrame({"source": "1", "target": "2", "seed": [0, 1], "within_5": [True, True]})
     right = pd.DataFrame({"source": "1", "target": "2", "seed": [1, 0], "within_5": [True, False]})
     assert paired_difference(left, right, keys)[0] == 0.5
+
+
+def test_time_measurement_follows_the_validation_protocol():
+    """Po awarii czas mierzymy na tym samym przebiegu co jakość w walidacji (seed 1000 + seed)."""
+    graph = load_topology("Ans")
+    pairs = sample_pairs(graph, 3, seed=0)
+    config = {"alpha": 0.5, "beta": 0.5, "rho": 0.1, "q": 0.01}
+    times = measure_time({"rola": config}, {"Ans": pairs}, [0, 1])
+    scenarios, _ = build_scenarios(graph, "Ans", len(pairs), pairs=pairs)
+    for scenario in (s for s in scenarios if s["failure_kind"] == "edge"):
+        source, target = scenario["source"], scenario["target"]
+        rows = run_task(("Ans", source, target, [scenario], config, [0, 1], False))
+        for seed in (0, 1):
+            for phase in ("before", "after_warm"):
+                expected = next(r for r in rows if r["seed"] == seed and r["phase"] == phase)
+                measured = times[(times["source"] == source) & (times["target"] == target)
+                                 & (times["seed"] == seed) & (times["phase"] == phase)].iloc[0]
+                for field in ("found", "within_5", "stable_iteration", "max_iterations"):
+                    assert measured[field] == expected[field] or (pd.isna(measured[field])
+                                                                  and pd.isna(expected[field])), (phase, field)
+                assert measured["cost_ratio"] == pytest.approx(expected["cost_ratio"], nan_ok=True)

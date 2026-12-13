@@ -1,7 +1,15 @@
 """Strojenie ACO: siatka alpha x beta x rho x Q, a potem sprawdzenie wybranych konfiguracji na nowych parach.
 
-    python -m src.experiments.aco_tuning                 # pełna siatka i walidacja
-    python -m src.experiments.aco_tuning --quick         # szybka próba, zapis do results/quick/
+    python -m src.experiments.aco_tuning --workers 2               # pełna siatka i walidacja
+    python -m src.experiments.aco_tuning --workers 2 --resume      # wznowienie po przerwaniu
+    python -m src.experiments.aco_tuning --quick                   # szybka próba, zapis do results/quick/
+
+Wznawianie: każda część (siatka jednej topologii, walidacja jednej topologii, pomiar czasu jednej topologii)
+trafia do <wyniki>/aco_tuning_parts/ jako CSV i manifest JSON. Manifest zawiera odcisk eksperymentu
+(konfiguracje, pary, seedy, budżety, regułę awarii, sumy kontrolne kodu i danych), liczbę wierszy i sha256
+pliku CSV. Z --resume część jest pomijana tylko wtedy, gdy manifest pasuje do bieżącego eksperymentu, a CSV
+jest kompletny. Bez --resume wszystko liczy się od nowa. Pliki zapisujemy atomowo (plik tymczasowy, potem
+zamiana), a manifest dopiero po CSV, więc przerwany zapis nie wygląda na gotową część.
 
 1. Siatka (pary strojące). W odróżnieniu od aco_parameters.py zmienia kilka parametrów naraz i obejmuje Q.
    alpha=0 to próba kontrolna: mrówki nie widzą feromonu, liczy się tylko heurystyka 1/waga. Jeśli ACO
@@ -20,7 +28,10 @@ liczy się jako porażka. Mediana cost_ratio pomija takie przebiegi, więc sama 
 które rzadko znajdują trasę.
 """
 import argparse
+import hashlib
+import json
 import os
+import random
 import statistics
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
@@ -33,10 +44,10 @@ import pandas as pd
 from src.algorithms.aco.aco import AntColonyRouteFinder
 from src.algorithms.dijkstra.dijkstra import dijkstra
 from src.config import SEEDS, TOPOLOGIES
-from src.experiments.aco_parameters import build_scenarios, scenario_failure
+from src.experiments.aco_parameters import FIXED_FAILURE_SOURCE, best_single_change, build_scenarios, scenario_failure
 from src.metrics import OPTIMAL_RATIO, adaptation_iteration, cost_ratio, route_hops, time_metrics
 from src.structures_and_data.pairs import sample_pairs
-from src.structures_and_data.topology import load_topology
+from src.structures_and_data.topology import DATA_DIR, load_topology
 
 GRID = {
     "alpha": [0.25, 0.5, 1.0, 2.0],
@@ -47,13 +58,21 @@ GRID = {
 QUICK_GRID = {"alpha": [0.5, 1.0], "beta": [1.0, 2.0], "rho": [0.1], "q": [0.01, 100.0]}
 PARAMS = ["alpha", "beta", "rho", "q"]
 BASELINE = {"alpha": 1.0, "beta": 2.0, "rho": 0.1, "q": 100.0}
-OFAT_BEST = {**BASELINE, "alpha": 0.5}      # najlepsza konfiguracja z aco_parameters.py
+# najlepszą pojedynczą zmianę wybiera best_single_change() z wyników aco_parameters.py (load_ofat_best)
+OFAT_ROLE = "najlepsza zmiana OFAT"
 
 PRE_ANTS, PRE_ITERATIONS = 20, 50
 REROUTE_ANTS, REROUTE_ITERATIONS = 10, 50
 CHECKPOINTS = (1, 2, 5, 10, 20, 50)
 WITHIN = 1.05
 PAIR = ["topology", "source", "target"]
+RESULTS_FILES = ("grid", "ranking", "validation", "time")
+# kod, od którego zależą wyniki strojenia; jego zmiana unieważnia zapisane części
+CODE_FILES = ["src/algorithms/aco/aco.py", "src/algorithms/dijkstra/dijkstra.py", "src/config.py",
+              "src/experiments/aco_parameters.py", "src/experiments/aco_tuning.py", "src/metrics.py",
+              "src/simulation.py", "src/structures_and_data/pairs.py", "src/structures_and_data/result.py",
+              "src/structures_and_data/topology.py"]
+ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 def config_name(config):
@@ -152,11 +171,18 @@ def run_configurations(configs, pairs_by_topology, seeds, workers, with_cold, la
 
     print(f"{label}: {len(configs)} konfiguracji, {len(tasks)} zadań, procesy: {workers}", flush=True)
     rows = []
-    with ProcessPoolExecutor(max_workers=workers) as pool:
-        for done, task_rows in enumerate(pool.map(run_task, tasks, chunksize=8), start=1):
-            rows += task_rows
+
+    def collect(results):
+        for done, task_rows in enumerate(results, start=1):
+            rows.extend(task_rows)
             if done % max(len(tasks) // 10, 1) == 0:
                 print(f"  {100 * done // len(tasks)}%", flush=True)
+
+    if workers <= 1:
+        collect(map(run_task, tasks))       # bez puli procesów: najmniej pamięci, ten sam wynik
+    else:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            collect(pool.map(run_task, tasks, chunksize=8))
     return pd.DataFrame(rows)
 
 
@@ -178,16 +204,32 @@ def rank_configurations(summary):
     return ranking.sort_values(["within_5", "optimal_rate"], ascending=False, kind="stable").reset_index(drop=True)
 
 
-def select_configurations(ranking):
+def select_configurations(ranking, ofat_best):
+    """Role w walidacji. ofat_best to wynik best_single_change() z aco_parameters.py (patrz load_ofat_best)."""
     best_aco = ranking[ranking["alpha"] > 0].iloc[0]
     best_control = ranking[ranking["alpha"] == 0].iloc[0]
     return {
         "bazowa": dict(BASELINE),
-        "alpha=0.5 (OFAT)": dict(OFAT_BEST),
+        OFAT_ROLE: {name: float(ofat_best[name]) for name in PARAMS},
         "nastrojone ACO": {name: float(best_aco[name]) for name in PARAMS},
         "bez feromonu": {name: float(best_control[name]) for name in PARAMS},
         "bez feromonu, to samo beta": {**BASELINE, "alpha": 0.0, "beta": float(best_aco["beta"])},
     }
+
+
+def load_ofat_best(results, topologies=TOPOLOGIES, require_all=True):
+    """Najlepsza pojedyncza zmiana OFAT według best_single_change(): (konfiguracja, nazwa, tabela wyników)."""
+    paths = {topology: Path(results) / f"aco_parameters_raw_{topology}.csv" for topology in topologies}
+    missing = [topology for topology, path in paths.items() if not path.exists()]
+    if missing and (require_all or len(missing) == len(paths)):
+        raise SystemExit(f"Brak wyników aco_parameters dla: {', '.join(missing)}. "
+                         "Najpierw: python -m src.experiments.aco_parameters")
+    if missing:
+        print(f"UWAGA: OFAT wybrany bez topologii {', '.join(missing)} (tylko w trybie --quick)", flush=True)
+    raw = pd.concat([pd.read_csv(path, dtype={"source": str, "target": str})
+                     for topology, path in paths.items() if topology not in missing], ignore_index=True)
+    config, table = best_single_change(raw)
+    return {name: float(config[name]) for name in PARAMS}, config["config"], table
 
 
 def dijkstra_time(graph, source, target):
@@ -197,8 +239,11 @@ def dijkstra_time(graph, source, target):
 def measure_time(selected, pairs_by_topology, seeds):
     """Czasy ACO przed awarią łącza i po niej (warm), w jednym procesie.
 
-    Awaria pochodzi ze scenariusza (stała dla wszystkich konfiguracji). W każdym wierszu jest też czas
-    Dijkstry na tym samym grafie (dijkstra_time_ms, mediana z 5 powtórzeń).
+    Protokół jak w walidacji (run_task): trening z seedem, po awarii losowanie od nowa z seedem 1000 + seed,
+    na feromonach z treningu. Dzięki temu czas dotyczy tych samych przebiegów co jakość w walidacji
+    (kolumny found, cost_ratio i within_5 pozwalają to sprawdzić). Awaria pochodzi ze scenariusza (stała dla
+    wszystkich konfiguracji). W każdym wierszu jest też czas Dijkstry na tym samym grafie (dijkstra_time_ms,
+    mediana z 5 powtórzeń).
     """
     rows = []
     for topology, pairs in pairs_by_topology.items():
@@ -209,56 +254,218 @@ def measure_time(selected, pairs_by_topology, seeds):
             before_ms = dijkstra_time(graph, source, target)
             for role, config in selected.items():
                 for seed in seeds:
-                    common = {"topology": topology, "source": source, "target": target, "role": role, "seed": seed}
+                    common = {"topology": topology, "source": source, "target": target, "role": role,
+                              "config": config_name(config), "seed": seed}
                     aco = AntColonyRouteFinder(graph, seed=seed, **config)
                     before = aco.find_route(source, target, PRE_ANTS, PRE_ITERATIONS)
                     rows.append({**common, "phase": "before", "dijkstra_time_ms": before_ms,
+                                 **quality_fields(before, scenario["optimal_before"]),
                                  **time_metrics(before, scenario["optimal_before"])})
 
                     failed_graph = scenario_failure(graph, scenario)
+                    aco.rng = random.Random(1000 + seed)
                     after = aco.reroute(failed_graph, source, target, REROUTE_ANTS, REROUTE_ITERATIONS)
                     rows.append({**common, "phase": "after_warm", "scenario_id": scenario["scenario_id"],
                                  "failed_element": scenario["failed_element"],
                                  "failure_source": scenario["failure_source"],
                                  "dijkstra_time_ms": dijkstra_time(failed_graph, source, target),
+                                 **quality_fields(after, scenario["optimal_after"]),
                                  **time_metrics(after, scenario["optimal_after"])})
     return pd.DataFrame(rows)
 
 
-def main():
+def quality_fields(result, optimal_cost):
+    fields = result_fields(result, optimal_cost)
+    return {name: fields[name] for name in ("found", "cost_ratio", "within_5")}
+
+
+# --- części, manifesty i wznawianie -------------------------------------------------------------
+
+def digest(paths, root=ROOT):
+    """sha256 plików z ujednoliconymi końcami linii (ten sam odcisk po checkoucie na Windows i Linux)."""
+    sha = hashlib.sha256()
+    for path in paths:
+        sha.update(str(path).encode())
+        sha.update((Path(root) / path).read_bytes().replace(b"\r\n", b"\n"))
+    return sha.hexdigest()
+
+
+def fingerprint(stage, topology, configs, pairs, seeds, with_cold=False):
+    """Wszystko, od czego zależy wynik części. configs: lista [rola albo None, nazwa konfiguracji]."""
+    return {
+        "stage": stage, "topology": topology, "configs": [list(item) for item in configs],
+        "pairs": [list(pair) for pair in pairs], "seeds": list(seeds), "with_cold": with_cold,
+        "budget": {"pre_ants": PRE_ANTS, "pre_iterations": PRE_ITERATIONS,
+                   "reroute_ants": REROUTE_ANTS, "reroute_iterations": REROUTE_ITERATIONS},
+        "checkpoints": list(CHECKPOINTS), "within": WITHIN, "optimal_ratio": OPTIMAL_RATIO,
+        "failure": FIXED_FAILURE_SOURCE,
+        "code": digest(CODE_FILES),
+        "data": digest([f"{topology}.graphml"], root=DATA_DIR),
+    }
+
+
+def write_atomic(path, write):
+    """Zapis do pliku tymczasowego i zamiana: przerwany zapis nie zostawia połowy pliku pod właściwą nazwą."""
+    tmp = path.with_name(path.name + ".tmp")
+    write(tmp)
+    os.replace(tmp, path)
+
+
+def file_sha256(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def read_part(path):
+    return pd.read_csv(path, dtype={"source": str, "target": str})
+
+
+def part_problem(frame, expected, key):
+    """Opis problemu z kompletnością części albo None. expected: zbiór kluczy wierszy "before"."""
+    before = frame[frame["phase"] == "before"]
+    if set(before[key].itertuples(index=False, name=None)) != expected or before.duplicated(key).any():
+        return "brakujące albo nadmiarowe przebiegi"
+    if frame.duplicated([*key, "phase", "failure_kind"] if "failure_kind" in frame else [*key, "phase"]).any():
+        return "zduplikowane wiersze"
+    return None
+
+
+def load_part(parts, name, fp, expected, key):
+    """(tabela, None) dla kompletnej i zgodnej części albo (None, powód)."""
+    csv, manifest = parts / f"{name}.csv", parts / f"{name}.json"
+    if not csv.exists() or not manifest.exists():
+        return None, "brak zapisanej części"
+    try:
+        meta = json.loads(manifest.read_text(encoding="utf-8"))
+    except ValueError:
+        return None, "uszkodzony manifest"
+    if meta.get("fingerprint") != fp:
+        return None, "część z innego eksperymentu (inne ustawienia, pary, seedy, kod albo dane)"
+    if file_sha256(csv) != meta.get("sha256"):
+        return None, "CSV nie zgadza się z manifestem"
+    frame = read_part(csv)
+    if len(frame) != meta.get("rows"):
+        return None, "niekompletny CSV"
+    problem = part_problem(frame, expected, key)
+    return (None, problem) if problem else (frame, None)
+
+
+def save_part(parts, name, fp, frame):
+    csv, manifest = parts / f"{name}.csv", parts / f"{name}.json"
+    manifest.unlink(missing_ok=True)        # stary manifest nie może opisywać nowego CSV
+    write_atomic(csv, lambda tmp: frame.to_csv(tmp, index=False))
+    meta = {"fingerprint": fp, "rows": len(frame), "sha256": file_sha256(csv)}
+    write_atomic(manifest, lambda tmp: tmp.write_text(json.dumps(meta, indent=1), encoding="utf-8"))
+
+
+def run_part(parts, name, fp, expected, key, compute, resume):
+    """Część z dysku (z --resume, jeśli jest zgodna i kompletna) albo policzona i zapisana od nowa."""
+    if resume:
+        frame, reason = load_part(parts, name, fp, expected, key)
+        if frame is not None:
+            print(f"{name}: gotowe, pomijam", flush=True)
+            return frame
+        print(f"{name}: {reason}, liczę", flush=True)
+    frame = compute()
+    problem = part_problem(frame, expected, key)
+    if problem:
+        raise RuntimeError(f"{name}: {problem}")
+    save_part(parts, name, fp, frame)
+    # zawsze z pliku, żeby wynik z wznowieniem i bez niego powstawał z tych samych danych
+    return read_part(parts / f"{name}.csv")
+
+
+def expected_keys(names, pairs, seeds):
+    return {(name, source, target, seed) for name in names for source, target in pairs for seed in seeds}
+
+
+def run_tuning(out, grid, tuning_pairs, validation_pairs, tuning_seeds, validation_seeds, time_seeds,
+               workers, resume, ofat_best):
+    """Siatka, walidacja i pomiar czasu, każda topologia osobno jako część z manifestem."""
+    out = Path(out)
+    parts = out / "aco_tuning_parts"
+    parts.mkdir(parents=True, exist_ok=True)
+    configs = grid_configurations(grid)
+    names = [config_name(config) for config in configs]
+
+    frames = []
+    for topology, pairs in tuning_pairs.items():
+        fp = fingerprint("grid", topology, [[None, name] for name in names], pairs, tuning_seeds)
+        frames.append(run_part(
+            parts, f"grid_{topology}", fp, expected_keys(names, pairs, tuning_seeds),
+            ["config", "source", "target", "seed"], resume=resume,
+            compute=lambda t=topology, p=pairs: run_configurations(configs, {t: p}, tuning_seeds, workers, False,
+                                                                     f"Siatka, {t}")))
+    summary = summarize(pd.concat(frames, ignore_index=True))
+    ranking = rank_configurations(summary)
+    write_atomic(out / "aco_tuning_grid.csv", lambda tmp: summary.to_csv(tmp, index=False))
+    write_atomic(out / "aco_tuning_ranking.csv", lambda tmp: ranking.to_csv(tmp, index=False))
+    print(ranking.head(10).round(3).to_string(index=False), flush=True)
+
+    selected = select_configurations(ranking, ofat_best)
+    roles = [[role, config_name(config)] for role, config in selected.items()]
+    unique = list({config_name(config): config for config in selected.values()}.values())
+    unique_names = [config_name(config) for config in unique]
+    frames = []
+    for topology, pairs in validation_pairs.items():
+        fp = fingerprint("validation", topology, roles, pairs, validation_seeds, with_cold=True)
+        frames.append(run_part(
+            parts, f"validation_{topology}", fp, expected_keys(unique_names, pairs, validation_seeds),
+            ["config", "source", "target", "seed"], resume=resume,
+            compute=lambda t=topology, p=pairs: run_configurations(unique, {t: p}, validation_seeds, workers, True,
+                                                                     f"Walidacja, {t}")))
+    # ta sama konfiguracja może pełnić dwie role (np. bazowa = nastrojona), więc role dołączamy na końcu
+    validation = pd.DataFrame(roles, columns=["role", "config"]).merge(pd.concat(frames, ignore_index=True),
+                                                                      on="config")
+    write_atomic(out / "aco_tuning_validation.csv", lambda tmp: validation.to_csv(tmp, index=False))
+
+    frames = []
+    for topology, pairs in validation_pairs.items():
+        scenarios, _ = build_scenarios(cached_topology(topology), topology, len(pairs), failure_kinds=("edge",),
+                                       pairs=pairs)
+        measured = [(s["source"], s["target"]) for s in scenarios]
+        fp = fingerprint("time", topology, roles, pairs, time_seeds)
+
+        def timed(p=pairs, t=topology):
+            print(f"Pomiar czasu, {t} (jeden proces)...", flush=True)
+            return measure_time(selected, {t: p}, time_seeds)
+
+        frames.append(run_part(parts, f"time_{topology}", fp, expected_keys(list(selected), measured, time_seeds),
+                               ["role", "source", "target", "seed"], resume=resume, compute=timed))
+    times = pd.concat(frames, ignore_index=True)
+    write_atomic(out / "aco_tuning_time.csv", lambda tmp: times.to_csv(tmp, index=False))
+    print(f"Zapisano: {out}/aco_tuning_{{{','.join(RESULTS_FILES)}}}.csv", flush=True)
+    return selected
+
+
+def output_dir(quick):
+    return Path("results/quick" if quick else "results")
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description="Strojenie ACO: siatka, walidacja na nowych parach, pomiar czasu")
     parser.add_argument("--quick", action="store_true", help="mała siatka i mało par, zapis do results/quick/")
-    parser.add_argument("--workers", type=int, default=max((os.cpu_count() or 2) - 2, 1))
-    args = parser.parse_args()
+    parser.add_argument("--workers", type=int, default=1,
+                        help="liczba procesów w siatce i walidacji (domyślnie 1: bez puli, najmniej pamięci)")
+    parser.add_argument("--resume", action="store_true",
+                        help="pomija części już zapisane w aco_tuning_parts/, jeśli są kompletne i zgodne")
+    args = parser.parse_args(argv)
 
     grid = QUICK_GRID if args.quick else GRID
     n_tuning, n_validation = (4, 4) if args.quick else (20, 30)
     tuning_seeds = SEEDS[:2] if args.quick else SEEDS[:3]
     validation_seeds = SEEDS[:2] if args.quick else SEEDS
-    out = Path("results/quick" if args.quick else "results")
+    out = output_dir(args.quick)
     out.mkdir(parents=True, exist_ok=True)
+
+    # wyniki OFAT czytamy zawsze z pełnych wyników (tylko odczyt); --quick niczego w results/ nie zapisuje
+    ofat_best, ofat_name, _ = load_ofat_best(Path("results"), require_all=not args.quick)
+    print(f"Najlepsza pojedyncza zmiana OFAT: {ofat_name}", flush=True)
 
     tuning, validation = {}, {}
     for topology in TOPOLOGIES:
         tuning[topology], validation[topology] = split_pairs(cached_topology(topology), n_tuning, n_validation)
-
-    grid_raw = run_configurations(grid_configurations(grid), tuning, tuning_seeds, args.workers, False, "Siatka")
-    summary = summarize(grid_raw)
-    ranking = rank_configurations(summary)
-    summary.to_csv(out / "aco_tuning_grid.csv", index=False)
-    ranking.to_csv(out / "aco_tuning_ranking.csv", index=False)
-    print(ranking.head(10).round(3).to_string(index=False))
-
-    selected = select_configurations(ranking)
-    unique = list({config_name(config): config for config in selected.values()}.values())
-    validation_raw = run_configurations(unique, validation, validation_seeds, args.workers, True, "Walidacja")
-    # ta sama konfiguracja może pełnić dwie role (np. bazowa = nastrojona), więc role dołączamy na końcu
-    roles = pd.DataFrame([{"role": role, "config": config_name(config)} for role, config in selected.items()])
-    roles.merge(validation_raw, on="config").to_csv(out / "aco_tuning_validation.csv", index=False)
-
-    print("Pomiar czasu (jeden proces)...", flush=True)
-    measure_time(selected, validation, SEEDS[:3]).to_csv(out / "aco_tuning_time.csv", index=False)
-    print(f"Zapisano: {out}/aco_tuning_{{grid,ranking,validation,time}}.csv")
+    run_tuning(out, grid, tuning, validation, tuning_seeds, validation_seeds, SEEDS[:3],
+               args.workers, args.resume, ofat_best)
 
 
 if __name__ == "__main__":

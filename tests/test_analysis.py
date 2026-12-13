@@ -1,5 +1,4 @@
 """Test dymny analizy: wszystkie eksperymenty w małej skali (3 topologie, 2 pary, 1 seed) i pełna analiza."""
-import pandas as pd
 import pytest
 
 from src.config import TOPOLOGIES
@@ -33,18 +32,10 @@ def write_small_results(out):
         run_parameters(topology, 1, [0])[2].to_csv(out / f"aco_parameters_raw_{topology}.csv", index=False)
         tuning_pairs[topology], validation_pairs[topology] = tuning.split_pairs(graph, 2, 2)
 
-    # jak tuning.main(), ale w jednym procesie roboczym
-    grid_raw = tuning.run_configurations(tuning.grid_configurations(SMALL_GRID), tuning_pairs, [0], 1, False, "Siatka")
-    summary = tuning.summarize(grid_raw)
-    ranking = tuning.rank_configurations(summary)
-    summary.to_csv(out / "aco_tuning_grid.csv", index=False)
-    ranking.to_csv(out / "aco_tuning_ranking.csv", index=False)
-    selected = tuning.select_configurations(ranking)
-    unique = list({tuning.config_name(c): c for c in selected.values()}.values())
-    validation_raw = tuning.run_configurations(unique, validation_pairs, [0], 1, True, "Walidacja")
-    roles = pd.DataFrame([{"role": role, "config": tuning.config_name(c)} for role, c in selected.items()])
-    roles.merge(validation_raw, on="config").to_csv(out / "aco_tuning_validation.csv", index=False)
-    tuning.measure_time(selected, validation_pairs, [0]).to_csv(out / "aco_tuning_time.csv", index=False)
+    # ta sama ścieżka co tuning.main(), tylko mała siatka i jeden proces
+    ofat_best, _, _ = tuning.load_ofat_best(out)
+    tuning.run_tuning(out, SMALL_GRID, tuning_pairs, validation_pairs, [0], [0], [0], workers=1, resume=False,
+                      ofat_best=ofat_best)
 
 
 @pytest.fixture(scope="module")

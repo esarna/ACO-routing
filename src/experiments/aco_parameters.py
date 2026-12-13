@@ -1,3 +1,5 @@
+import argparse
+import os
 import random
 from pathlib import Path
 
@@ -274,16 +276,29 @@ def run_experiment(topology, n_pairs, seeds, failure_kinds=("edge", "node")):
     return pd.DataFrame(scenarios), counts, raw, summarize_configurations(raw), compare_with_baseline(raw)
 
 
+def save_atomic(frame, path):
+    """Plik tymczasowy, potem zamiana: przerwany zapis nie zostawia połowy pliku pod właściwą nazwą."""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    frame.to_csv(tmp, index=False)
+    os.replace(tmp, path)
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Zmiana jednego parametru ACO naraz (OFAT)")
+    parser.add_argument("--topologies", nargs="+", choices=TOPOLOGIES, default=TOPOLOGIES,
+                        help="tylko wybrane topologie (domyślnie wszystkie)")
+    args = parser.parse_args()
     Path("results").mkdir(exist_ok=True)
-    for topology in TOPOLOGIES:
+    for topology in args.topologies:
         scenarios, counts, raw, summary, vs_baseline = run_experiment(topology, n_pairs=20, seeds=SEEDS)
 
-        scenarios.to_csv(f"results/aco_parameters_scenarios_{topology}.csv", index=False)
-        counts.to_csv(f"results/aco_parameters_counts_{topology}.csv", index=False)
-        raw.to_csv(f"results/aco_parameters_raw_{topology}.csv", index=False)
-        summary.to_csv(f"results/aco_parameters_summary_{topology}.csv", index=False)
-        vs_baseline.to_csv(f"results/aco_parameters_vs_baseline_{topology}.csv", index=False)
+        # raw na końcu: jego obecność oznacza, że cały komplet plików topologii jest zapisany
+        save_atomic(pd.DataFrame(scenarios), f"results/aco_parameters_scenarios_{topology}.csv")
+        save_atomic(counts, f"results/aco_parameters_counts_{topology}.csv")
+        save_atomic(summary, f"results/aco_parameters_summary_{topology}.csv")
+        save_atomic(vs_baseline, f"results/aco_parameters_vs_baseline_{topology}.csv")
+        save_atomic(raw, f"results/aco_parameters_raw_{topology}.csv")
 
         with pd.option_context("display.width", 200, "display.max_columns", None, "display.precision", 3):
             print(f"== {topology} ==")
