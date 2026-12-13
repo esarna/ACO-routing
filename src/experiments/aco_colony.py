@@ -1,32 +1,20 @@
-"""Eksperyment uzupełniający: liczebność kolonii i podział budżetu (nastrojone ACO, zamrożona konfiguracja).
+"""Liczebność kolonii i podział budżetu po awarii (nastrojone ACO, FINAL_CONFIG).
 
-    python -m src.experiments.aco_colony --workers 6            # jakość (wiele procesów) i czas (jeden proces)
-    python -m src.experiments.aco_colony --workers 6 --resume   # wznowienie po przerwaniu
-    python -m src.experiments.aco_colony --quick                # szybka próba, zapis do results/quick/
+    python -m src.experiments.aco_colony --workers 6
+    python -m src.experiments.aco_colony --workers 6 --resume
+    python -m src.experiments.aco_colony --quick              # zapis do results/quick/
 
-Trzy pytania, jeden wspólny zestaw przebiegów (konfiguracja FINAL_CONFIG z etapu D, bez zmian):
-1. Liczba mrówek PO awarii: 5, 10, 20, 40 mrówek x 50 iteracji; przed awarią zawsze 20 x 50.
-2. Liczba mrówek PRZED awarią: 5, 10, 20, 40 mrówek x 50 iteracji; po awarii zawsze 10 x 50.
-3. Podział stałego budżetu po awarii (500 prób konstrukcji trasy): 5x100, 10x50, 20x25, 50x10;
-   przed awarią 20 x 50. Równa liczba prób nie oznacza równego czasu ani równej liczby przejść po
-   krawędziach: mrówki mają różnie długie ścieżki, a parowanie liczy się raz na iterację.
+Warianty:
+- mrówki po awarii: 5, 10, 20, 40 x 50 iteracji (przed awarią 20 x 50),
+- mrówki przed awarią: 5, 10, 20, 40 x 50 (po awarii 10 x 50),
+- stały budżet 500 konstrukcji tras po awarii: 5x100, 10x50, 20x25, 50x10.
 
-Protokół jak w walidacji strojenia (aco_tuning.run_task): pary walidacyjne, seedy 0-9, te same scenariusze
-pojedynczej awarii łącza i węzła (build_scenarios: element trasy Dijkstry, niezależny od ACO, bez awarii
-odcinających cel). Przed awarią: AntColonyRouteFinder(graph, seed). Warm: nowy obiekt z seedem 1000 + seed
-i kopią feromonów z treningu, potem reroute(). Cold: AntColonyRouteFinder(graf po awarii, seed=1000 + seed).
-Wszystkie warianty mają ten sam scenariusz awarii. Przebieg przed awarią jest liczony raz na (liczebność,
-seed) i wspólny dla wszystkich wariantów po awarii; cold nie zależy od fazy przed awarią, więc jest liczony
-raz na budżet. Wariant 20x50 -> 10x50 to dokładnie walidacja etapu C (sprawdzane w check_reference()).
+Protokół jak w aco_tuning.run_task: pary walidacyjne, seedy 0-9, te same scenariusze awarii łącza i węzła.
+Wariant 20x50 -> 10x50 powtarza walidację strojenia (check_reference). Kolumna improvements zapisuje każdą
+poprawę trasy jako "iteracja:koszt/optimum".
 
-Kolumna improvements zapisuje każdą poprawę najlepszej trasy jako "iteracja:koszt/optimum", co pozwala
-odtworzyć zbieżność względem iteracji i względem liczby prób konstrukcji trasy (iteracja x mrówki).
-
-Czas: osobny przebieg w jednym procesie dla seedów 0-2 (jak pomiar czasu w etapie C), te same warianty,
-awarie łączy i węzłów. Graf po awarii to nx.restricted_view (jak w etapach C-E): oba algorytmy działają na
-nim wolniej niż na zwykłej kopii, dlatego zapisujemy też czas Dijkstry na kopii (dijkstra_copy_time_ms).
-Warm: czas reroute() (z usunięciem feromonu uszkodzonych elementów), bez tworzenia obiektu, jak w etapie C.
-Cold: czas utworzenia obiektu na grafie po awarii jest doliczany (jak w etapie E).
+Czasy są mierzone osobno, w jednym procesie, dla seedów 0-2. Graf po awarii to nx.restricted_view, więc
+zapisujemy też czas Dijkstry na zwykłej kopii grafu.
 """
 import argparse
 import time
@@ -47,10 +35,10 @@ from src.metrics import cost_ratio, route_hops, time_metrics
 from src.structures_and_data.topology import DATA_DIR
 
 PRE_ITERATIONS = 50
-PRE_SIZES = (5, 10, 20, 40)                          # pytanie 2
-REFERENCE_PRE, REFERENCE_POST = (20, 50), (10, 50)   # walidacja etapu C
-ANTS_AFTER = ((5, 50), (10, 50), (20, 50), (40, 50))       # pytanie 1
-FIXED_BUDGET = ((5, 100), (10, 50), (20, 25), (50, 10))    # pytanie 3: 500 prób
+PRE_SIZES = (5, 10, 20, 40)                          # mrówki przed awarią
+REFERENCE_PRE, REFERENCE_POST = (20, 50), (10, 50)   # jak w walidacji strojenia
+ANTS_AFTER = ((5, 50), (10, 50), (20, 50), (40, 50))       # mrówki po awarii
+FIXED_BUDGET = ((5, 100), (10, 50), (20, 25), (50, 10))    # 500 konstrukcji tras
 POST_BUDGETS = tuple(dict.fromkeys(ANTS_AFTER + FIXED_BUDGET))
 # (mrówki przed awarią, budżet po awarii) dla warm; cold nie zależy od fazy przed awarią
 WARM_RUNS = tuple([(REFERENCE_PRE[0], budget) for budget in POST_BUDGETS]
@@ -259,7 +247,7 @@ def same_values(left, right, columns):
 
 
 def check_reference(raw, validation):
-    """Wariant 20x50 -> 10x50 musi być identyczny z walidacją etapu C (rola "nastrojone ACO")."""
+    """Wariant 20x50 -> 10x50 musi się zgadzać z walidacją strojenia (rola "nastrojone ACO")."""
     tuned = validation[validation["role"] == "nastrojone ACO"]
     report = {}
     mapping = {"before": before_variant(REFERENCE_PRE[0]),
@@ -312,7 +300,7 @@ def main(argv=None):
     reference = root / "results" / "aco_tuning_validation.csv"
     if reference.exists():
         validation = pd.read_csv(reference, dtype={"source": str, "target": str})
-        print("Zgodność z walidacją etapu C:", check_reference(raw, validation), flush=True)
+        print("Zgodność z walidacją strojenia:", check_reference(raw, validation), flush=True)
     print("Pomiar czasu a część jakościowa:", check_time_rows(raw, times), flush=True)
 
 

@@ -44,8 +44,7 @@ def ring_with_tail():
     return graph
 
 
-# --- sekwencja awarii --------------------------------------------------------------------------
-
+# sekwencja awarii
 def test_sequence_is_deterministic():
     graph = load_topology(TOPOLOGY)
     source, target = validation_pairs(1)[0]
@@ -105,8 +104,7 @@ def test_every_run_of_a_pair_has_the_same_failures(experiment):
     assert len(sequences) == len(validation_pairs()) * (multi.N_FAILURES + 1)
 
 
-# --- warm i cold ---------------------------------------------------------------------------------
-
+# warm i cold
 def test_phase_one_repeats_the_validation_protocol():
     raw, _ = run_pair()
     graph = load_topology(TOPOLOGY)
@@ -219,8 +217,7 @@ def test_no_aco_route_counts_as_failure_while_target_is_reachable(monkeypatch):
     assert not later["failure_hit_previous_route"].any() and not later["previous_route_survived"].any()
 
 
-# --- cały eksperyment ----------------------------------------------------------------------------
-
+# cały eksperyment
 def test_experiment_is_complete_and_valid(experiment):
     out, raw, sequences = experiment
     n_runs = len(validation_pairs()) * len(SEEDS)

@@ -16,9 +16,11 @@ Sprawdzamy koszt znalezionych tras, czas obliczeń i reakcję na awarię łącza
 | Eksperyment ACO po awarii: z feromonami vs od zera (warm vs cold) | `src/experiments/aco_memory.py` |
 | Eksperymenty parametrów ACO (jeden parametr naraz) | `src/experiments/aco_parameters.py` |
 | Strojenie ACO: siatka parametrów i walidacja na nowych parach | `src/experiments/aco_tuning.py` |
+| Trzy kolejne awarie łączy (nastrojone ACO, warm i cold) | `src/experiments/aco_multi_failure.py` |
+| Liczebność kolonii i podział budżetu po awarii | `src/experiments/aco_colony.py` |
 | Uruchamianie eksperymentów, wykresy i raport | `run_experiments.py`, `src/experiments/analysis.py` |
 | Symulator awarii łącza lub węzła (Dijkstra i ACO przed i po awarii) | `src/simulation.py`, `run_simulation.py` |
-| Wizualizacja scenariusza awarii (Dijkstra i ACO obok siebie, pygame) | `src/visualization/`, `run_visualization.py` |
+| Wizualizacja przebiegu ACO z awariami (pygame) | `src/visualization/`, `run_visualization.py` |
 
 ## Uruchomienie
 
@@ -78,80 +80,29 @@ ACO po awarii korzysta z feromonów zebranych przed nią. Czas ACO to czas do us
 
 ### Wizualizacja
 
-Jeden scenariusz awarii w oknie pygame. Oba algorytmy są animowane krok po kroku, każdy panel
-ma własną legendę:
+Jeden przebieg ACO w oknie pygame, na dużym grafie sieci: przed awarią, potem po jednej awarii (łącza albo
+węzła) albo po trzech kolejnych awariach łączy. Widać rzeczywiste ścieżki mrówek z każdej iteracji, feromon,
+najlepszą trasę ACO, optimum Dijkstry (liczone od nowa w każdej fazie), trasę sprzed awarii i uszkodzone
+elementy. Z prawej jest opóźnienie trasy, iteracja i budżet, czas obliczeń oraz wykres odstępu od optimum
+w bieżącej fazie.
 
-- **Dijkstra (lewo):** jeden krok to zdjęcie jednego węzła z kolejki. Widać węzły odwiedzone, węzły
-  w kolejce, łącza sprawdzane w danym kroku (fioletowe) i drzewo najkrótszych ścieżek. Po dojściu do
-  celu pokazuje się trasa.
-- **ACO (prawo):** jeden krok to jedna iteracja, czyli przejście wszystkich mrówek. Kolor łącza oznacza
-  ilość feromonu zostawionego przez mrówki (bez wartości startowej): od turkusowego (mało) przez żółty do pomarańczowego (dużo). Skala jest liniowa i
-  wspólna dla całego przebiegu, więc widać narastanie i parowanie. Szare łącze nie ma
-  śladu: nie prowadziła przez nie trasa żadnej mrówki, która doszła do celu, albo zostało mniej niż 1%
-  tego, co zostawia jedna mrówka na trasie optymalnej (Q / koszt). Ten próg rośnie razem z Q, więc słabe
-  ślady widać też przy małym Q. Niebieska linia to najlepsza dotąd trasa. W nagłówku są parametry: α, β, ρ, Q oraz
-  liczba mrówek i iteracji.
-
-Krok 0 to stan początkowy: w kolejce Dijkstry jest tylko źródło, a w ACO feromony mają wartość
-startową. Oba algorytmy robią po jednym kroku na raz. Ten, który skończy wcześniej, czeka na swoim
-wyniku, a potem następuje awaria i oba liczą trasę od nowa. Pod panelami są wykres najlepszego
-kosztu ACO (pomarańczowy), optimum Dijkstry (fioletowa linia przerywana) i tabela z kosztem,
-różnicą ACO względem optimum Dijkstry (+n%), liczbą skoków, krokami, limitem iteracji i czasem. „Kroki / it.” to dla Dijkstry liczba kroków, a dla ACO
-iteracja, w której znaleziono pokazaną trasę. Maksymalna liczba iteracji jest osobno w kolumnie
-„maks. it.”, a bieżąca iteracja w nagłówku panelu. Czas ACO to czas do ostatniej jak dotąd zmiany najlepszej trasy,
-więc przestaje rosnąć, gdy trasa się ustabilizuje. Wyniku, którego jeszcze nie ma, pokazuje kreska: Dijkstra ma wynik dopiero po dojściu do celu, a ACO pokazuje najlepszą dotąd znalezioną trasę.
-
-| Parametr | Domyślnie | Znaczenie |
-|---|---|---|
-| `topology` | `Geant2010` | nazwa topologii z `data/raw/` |
-| `source`, `target` | losowe | id węzłów (od 0); bez nich para jest losowana z `--seed` |
-| `--failure edge\|node` | `edge` | awaria łącza albo węzła wspólnego dla obu tras, a jeśli go nie ma, na trasie ACO |
-| `--seed` | 0 | ziarno: para węzłów, wybór uszkodzonego elementu, losowość mrówek |
-| `--speed` | 10 | kroki na sekundę na starcie (1, 2, 5, 10, 20, 40) |
-| `--ants` | 20 | mrówki na iterację przed awarią |
-| `--iterations` | 50 | iteracje przed awarią |
-| `--reroute-ants` | 10 | mrówki na iterację po awarii |
-| `--reroute-iterations` | 10 | iteracje po awarii (z feromonami sprzed awarii) |
-| `--alpha` | 1 | waga feromonu przy wyborze łącza |
-| `--beta` | 2 | waga heurystyki (1 / opóźnienie łącza) |
-| `--rho` | 0.1 | parowanie: co iterację znika ułamek `rho` feromonu |
-| `--q` | 100 | ilość feromonu zostawiana przez mrówkę (dzielona przez koszt jej trasy) |
+Awarie, seedy i budżety są takie jak w eksperymentach: pojedyncza awaria to scenariusz z walidacji strojenia,
+trzy awarie to sekwencja z `aco_multi_failure.py`. Wariant warm zachowuje feromon po awarii (bez starej
+trasy), cold zaczyna od nowa. Przebieg z eksperymentu jest porównywany z plikami w `results/` i oznaczony
+w nagłówku; czas obliczeń pochodzi wtedy z oficjalnego pomiaru. Inne ustawienia są oznaczone jako
+demonstracja. Czas animacji nie jest czasem obliczeń.
 
 ```bash
-python run_visualization.py Geant2010 0 20                     # awaria łącza, parametry domyślne
-python run_visualization.py Geant2010 16 25 --failure node     # awaria węzła
-python run_visualization.py Ans --seed 3 --speed 5             # mała sieć, losowa para, wolniej
-python run_visualization.py Deltacom 0 50 --ants 40 --iterations 100   # duża sieć, więcej mrówek
-python run_visualization.py Geant2010 0 20 --rho 0.3 --reroute-iterations 30   # szybsze parowanie
-python run_visualization.py Geant2010 0 20 --alpha 2 --beta 1  # mocniej feromon, słabiej heurystyka
+python run_visualization.py Ans --pair 1                         # jedna awaria łącza
+python run_visualization.py Geant2010 --pair 1 --failure node    # awaria węzła
+python run_visualization.py Geant2010 --pair 1 --failures 3      # trzy kolejne awarie
+python run_visualization.py Deltacom --pair 1 --variant cold     # wariant cold
+python run_visualization.py --help                               # wszystkie opcje
 ```
 
-Ten sam seed (domyślnie zawsze 0) i te same argumenty dają ten sam przebieg (poza zmierzonymi
-czasami). Przy małej zmianie parametrów przebieg jest zwykle podobny, bo każda mrówka ma własny ciąg
-losowy z (seed, faza, iteracja, numer mrówki), a wybór awarii nie zmienia się, dopóki ten sam element
-ma najniższą pozycję wśród kandydatów. Nie da się tego zagwarantować: feromon wzmacnia małe różnice
-i czasem trasa jednak się zmieni. Symulator i wizualizacja używają do tego `StableAntColony` z
-`src/simulation.py`. `run_aco.py` i eksperymenty używają zwykłego ACO (jeden ciąg losowy na przebieg).
-
-Domyślne wartości to te same, których używają `run_simulation.py` i eksperymenty. Przy domyślnych
-parametrach ACO trasy i koszty są identyczne z `run_simulation.py` dla tych samych argumentów
-(`run_simulation.py` nie przyjmuje parametrów ACO). Ślad Dijkstry liczy
-`dijkstra_trace()` w `src/visualization/frames.py`: to kopia `dijkstra()` zapisująca stan po każdym
-kroku. Koszt i czas w tabeli pochodzą z oryginalnej `dijkstra()`.
-
-Sterowanie: na pasku są przyciski (początek, krok wstecz, start/pauza, krok dalej, koniec, wolniej,
-szybciej) i suwak, który można kliknąć albo przeciągnąć. Czerwona kreska na suwaku oznacza awarię.
-
-| Klawisz | Działanie |
-|---|---|
-| spacja | start / pauza (na końcu: od początku) |
-| ← / → | jeden krok; przytrzymanie przewija coraz szybciej (przyciski na pasku też) |
-| Shift + ← / → | 10 kroków |
-| + / - (lub ↑ / ↓) | tempo: 1, 2, 5, 10, 20, 40 kroków/s |
-| F | skok do momentu awarii |
-| Home / End | początek / koniec |
-| R | od początku z odtwarzaniem |
-| Esc | wyjście |
+Sterowanie: spacja (start/pauza), strzałki w lewo i prawo (krok, przytrzymanie przewija), w górę i w dół
+(tempo), Home/End, F (następna awaria), PageUp/PageDown (fazy), D (panel z przebiegiem Dijkstry),
+Z (przybliżenie), R (od początku), Esc. Gotowe scenariusze z oczekiwanymi wynikami są w `DEMO.md`.
 
 ### Eksperymenty
 
@@ -174,6 +125,8 @@ python -m src.experiments.aco_baseline        # to samo dla ACO (10 seedów na p
 python -m src.experiments.aco_memory          # ACO po awarii: warm vs cold, ok. 1 min
 python -m src.experiments.aco_parameters      # jeden parametr naraz
 python -m src.experiments.aco_tuning          # siatka, walidacja i czas (wiele procesów)
+python -m src.experiments.aco_multi_failure   # trzy kolejne awarie łączy
+python -m src.experiments.aco_colony          # liczebność kolonii i podział budżetu
 python -m src.experiments.analysis            # wykresy i raport z gotowych wyników
 ```
 
@@ -205,7 +158,7 @@ Katalog `results/` jest w `.gitignore`. Wyniki generuje się lokalnie.
 run_dijkstra.py             jedna trasa Dijkstrą (wywołuje src/algorithms/dijkstra/__main__.py)
 run_aco.py                  jedna trasa ACO (wywołuje src/algorithms/aco/__main__.py)
 run_simulation.py           jeden scenariusz awarii: Dijkstra i ACO przed i po awarii
-run_visualization.py        ten sam scenariusz w oknie pygame
+run_visualization.py        demonstracja ACO z awariami w oknie pygame (DEMO.md)
 run_experiments.py          uruchamia eksperymenty po kolei, a na końcu analizę
 
 data/raw/                   topologie z Topology Zoo (.graphml)
@@ -226,10 +179,14 @@ src/experiments/
     aco_memory.py           ACO po awarii: z zachowanymi feromonami (warm) vs od zera (cold)
     aco_parameters.py       ACO po awarii: zmiana jednego parametru naraz
     aco_tuning.py           siatka alpha × beta × rho × Q, walidacja na nowych parach, pomiar czasu
+    aco_multi_failure.py    trzy kolejne awarie łączy, warm i cold
+    aco_colony.py           liczba mrówek przed i po awarii, stały budżet konstrukcji
     analysis.py             wykresy PNG i raport.md z plików CSV
 src/visualization/
-    frames.py               przebieg scenariusza rozpisany na kroki (ślad Dijkstry, iteracje ACO, oś czasu)
-    app.py                  okno pygame: dwa panele z legendą, wykres zbieżności, tabela, pasek odtwarzania
+    frames.py               przebieg rozpisany na iteracje: ścieżki mrówek, feromon, fazy, ślad Dijkstry
+    official.py             porównanie z wynikami w results/ i oficjalne czasy
+    story.py                narracja i nazwy elementów
+    app.py                  okno pygame: graf, panel z wynikami, wykres zbieżności, oś czasu
 src/structures_and_data/
     topology.py             wczytywanie topologii jako grafu ważonego (wspólne wejście)
     result.py               RouteResult: wspólny format wyniku algorytmów
@@ -239,7 +196,7 @@ src/structures_and_data/
 tests/test_topology.py      testy topologii i modelu opóźnień
 tests/test_metrics.py       czasy: stabilizacja, pierwsza trasa, 5% od optimum
 tests/test_simulation.py    symulator, wybór awarii, powtarzalność mrówek
-tests/test_visualization.py zgodność klatek z symulatorem, rysowanie bez okna
+tests/test_visualization.py zgodność z eksperymentami, feromon, rysowanie bez okna, sterowanie
 tests/test_aco_baseline.py  wyniki ACO w formacie Dijkstry
 tests/test_aco_tuning.py    siatka, podział par, miary i przedziały ufności
 tests/algorithms/dijkstra/  testy Dijkstry
@@ -319,12 +276,12 @@ Algorytmy zwracają `RouteResult` (`src/structures_and_data/result.py`):
 
 ## Wybór awarii
 
-Projekt świadomie ma dwa tryby wyboru awarii:
+W projekcie są dwa sposoby wyboru awarii:
 
 | Tryb | Gdzie | Cel |
 |---|---|---|
-| **awaria trafiająca w trasę ACO** | symulator, wizualizacja, `aco_baseline.py`, `aco_memory.py` | pokazać rzeczywistą reakcję ACO na uszkodzenie jego trasy |
-| **stała awaria z trasy Dijkstry** (`failure_source = "dijkstra_fixed"`) | `aco_parameters.py`, `aco_tuning.py` | porównać konfiguracje uczciwie: jedyną różnicą są parametry ACO |
+| **awaria trafiająca w trasę ACO** | symulator, `aco_baseline.py`, `aco_memory.py` | pokazać rzeczywistą reakcję ACO na uszkodzenie jego trasy |
+| **stała awaria z trasy Dijkstry** (`failure_source = "dijkstra_fixed"`) | `aco_parameters.py`, `aco_tuning.py`, `aco_multi_failure.py`, `aco_colony.py`, wizualizacja | porównywać konfiguracje przy tej samej awarii |
 
 ### Eksperymenty parametrów i strojenie
 
@@ -336,7 +293,7 @@ z seeda awarii (indeks pary). Element, którego usunięcie odcina cel, jest odrz
 (np. `Ans|4->5|edge:4-5`), a wszystkie konfiguracje, seedy oraz warianty warm i cold używają dokładnie
 tej samej awarii. Kolumna `failure_hit_aco_route` mówi, czy awaria trafiła w trasę ACO danej konfiguracji.
 
-### Symulator i demo
+### Symulator
 
 `choose_failed_element()` w `src/simulation.py` uszkadza, w tej kolejności:
 
@@ -359,7 +316,7 @@ Dlatego `time_metrics()` w `src/metrics.py` liczy kilka czasów (w ms, od startu
 | Kolumna | Znaczenie |
 |---|---|
 | `time_ms` | do ustabilizowania trasy: koniec iteracji, po której najlepsza trasa już się nie zmieniła |
-| `stable_iteration` | numer tej iteracji (od 1): w niej ACO znalazło końcową trasę; 0, jeśli stara trasa przetrwała awarię i została (tylko symulator i wizualizacja) |
+| `stable_iteration` | numer tej iteracji (od 1): w niej ACO znalazło końcową trasę; 0, jeśli stara trasa przetrwała awarię i została (tylko symulator) |
 | `max_iterations` | ile iteracji ACO wykonało łącznie (budżet), dla Dijkstry puste |
 | `first_route_time_ms` | do pierwszej działającej trasy, czyli do przywrócenia łączności |
 | `adaptation_time_ms` | do pierwszej trasy najwyżej 5% droższej od optimum |

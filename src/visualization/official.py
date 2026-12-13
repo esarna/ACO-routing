@@ -1,12 +1,10 @@
-"""Powiązanie przebiegu demonstracji z oficjalnymi wynikami (results/*.csv). Nie zależy od pygame.
+"""Porównanie przebiegu demonstracji z wynikami w results/*.csv (bez pygame).
 
-Przebieg jest oficjalny, gdy ma budżety badawcze, parę walidacyjną, seed 0-9 i tryb awarii z eksperymentu:
-- jedna awaria łącza albo węzła z konfiguracją badaną w walidacji etapu C (nastrojona, bazowa, najlepsza
-  zmiana OFAT, bez feromonu); czasy: nastrojona z results/aco_colony_time.csv (seedy 0-2, łącza i węzły,
-  warm i cold), pozostałe z results/aco_tuning_time.csv (seedy 0-2, tylko łącza i warm),
-- trzy awarie łączy z konfiguracją nastrojoną (etap E); czasy z results/aco_multi_failure_raw.csv.
-Trasy każdej fazy porównujemy z CSV.
-Czas animacji i czas tego przebiegu (krokowe wywołania, zapis ścieżek) nie są czasem obliczeń algorytmu.
+Przebieg jest oficjalny, gdy ma budżet z eksperymentów, parę walidacyjną, seed 0-9 oraz:
+- jedną awarię łącza albo węzła i konfigurację z walidacji strojenia (czasy: nastrojona z
+  aco_colony_time.csv, pozostałe z aco_tuning_time.csv),
+- albo trzy awarie łączy i konfigurację nastrojoną (czasy z aco_multi_failure_raw.csv).
+Pozostałe przebiegi są oznaczane jako demonstracja. Czas animacji nie jest czasem obliczeń.
 """
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,7 +44,7 @@ CONFIG = ["alpha", "beta", "rho", "q"]
 
 
 def validation_role(sim, results=RESULTS):
-    """Rola konfiguracji w walidacji etapu C albo None."""
+    """Rola konfiguracji w walidacji strojenia albo None."""
     if sim.config == FINAL_CONFIG:
         return "nastrojone ACO"
     validation = read(Path(results) / "aco_tuning_validation.csv")
@@ -126,7 +124,7 @@ def single_failure(sim, results, role):
 
 
 def tuning_times(sim, results, role):
-    """Czasy innych konfiguracji walidacji: pomiar etapu C (łącza, przed awarią i warm)."""
+    """Czasy innych konfiguracji walidacji: pomiar z aco_tuning (łącza, przed awarią i warm)."""
     times = read(results / "aco_tuning_time.csv")
     found = [None] * len(sim.phases)
     if times is None:
@@ -142,7 +140,7 @@ def tuning_times(sim, results, role):
 
 
 def sequence(sim, results):
-    """(zgodność z etapem E, czasy z tego samego pliku: przebieg oficjalny liczony w jednym procesie)."""
+    """(zgodność z aco_multi_failure, czasy z tego samego pliku)."""
     raw = read(results / "aco_multi_failure_raw.csv")
     if raw is None:
         return None, [None] * len(sim.phases), None
@@ -164,12 +162,12 @@ def describe(sim, results=RESULTS):
     if sim.n_failures == 1:
         role = validation_role(sim, results)
         checked, times, source = single_failure(sim, Path(results), role)
-        label = "PRZEBIEG Z WALIDACJI (etap C)" + ("" if role == "nastrojone ACO" else f", konfiguracja: {role}")
+        label = "WALIDACJA STROJENIA" + ("" if role == "nastrojone ACO" else f", konfiguracja: {role}")
     else:
         checked, times, source = sequence(sim, Path(results))
-        label = "PRZEBIEG Z ETAPU E"
+        label = "EKSPERYMENT: 3 AWARIE"
     if checked is False:
-        # rozbieżność z CSV to błąd, nie demonstracja: nie ukrywamy jej
+        # rozbieżność z CSV pokazujemy jako błąd
         return Official("demo", "NIEZGODNY Z CSV", ["trasa różni się od zapisanej w wynikach"],
                         checked=False, times=[None] * len(sim.phases))
     return Official("official", label, [], checked, times, source)

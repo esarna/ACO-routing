@@ -1,29 +1,17 @@
-"""Trzy kolejne, kumulujące się awarie łączy: Dijkstra oraz nastrojone ACO w wariantach warm i cold.
+"""Trzy kolejne awarie łączy: Dijkstra oraz nastrojone ACO (warm i cold).
 
-    python -m src.experiments.aco_multi_failure --workers 6            # pełny eksperyment
-    python -m src.experiments.aco_multi_failure --workers 6 --resume   # wznowienie po przerwaniu
-    python -m src.experiments.aco_multi_failure --quick                # szybka próba, zapis do results/quick/
+    python -m src.experiments.aco_multi_failure --workers 6
+    python -m src.experiments.aco_multi_failure --workers 6 --resume
+    python -m src.experiments.aco_multi_failure --quick       # zapis do results/quick/
 
-Sekwencja (dla każdej pary): trasy przed awarią -> awaria 1 -> nowe trasy -> awaria 2 -> nowe trasy ->
-awaria 3 -> nowe trasy. Uszkodzone łącza nie wracają: po awarii k graf nie ma łączy z awarii 1..k.
+Awaria k to łącze trasy Dijkstry na grafie po awariach 1..k-1 (ta sama reguła co w aco_tuning, seed awarii
+= numer pary). Łącza odcinające cel są pomijane; jeśli zostają tylko takie, sekwencja kończy się wcześniej
+(status "no_next_failure"). Uszkodzone łącza nie wracają.
 
-Wybór awarii nie zależy od ACO (ani od jego seeda): awaria k to łącze trasy Dijkstry na grafie po awariach
-1..k-1, wybrane tą samą regułą co w aco_parameters.py i aco_tuning.py (choose_failed_element bez trasy ACO,
-seed awarii = numer pary). Łącze, którego usunięcie odcina cel, jest odrzucane i bierzemy następne. Jeśli
-każde łącze trasy odcina cel, sekwencja kończy się wcześniej (status "no_next_failure"). To warunek
-eksperymentu: rozłączenia celu nie ma z założenia, więc wynik nie jest dowodem odporności na rozłączenie.
-Awaria 1 jest tą samą awarią łącza co w walidacji strojenia (te same pary i seed awarii).
-
-Warianty ACO (konfiguracja nastrojona w etapie D, zamrożona: FINAL_CONFIG):
-- przed awarią: jeden trening na seed, wspólny dla warm i cold,
-- warm: jeden obiekt ACO przez wszystkie fazy; reroute() usuwa feromon z uszkodzonych łączy, reszta
-  feromonu przechodzi do kolejnej fazy (także ta zebrana po wcześniejszych awariach),
-- cold: w każdej fazie nowy obiekt ACO na grafie po awariach, z feromonem początkowym.
-Oba warianty mają w fazie k ten sam budżet (REROUTE_ANTS x REROUTE_ITERATIONS) i to samo losowanie
-(Random(1000 * k + seed)). W fazie 1 to dokładnie protokół walidacji z aco_tuning.py. Żaden wariant nie
-"trzyma" poprzedniej trasy z urzędu: oba zawsze szukają od nowa przez cały budżet. Osobno zapisujemy, czy
-poprzednia trasa wariantu przetrwała awarię i czy mieściłaby się w 5% od nowego optimum, żeby odróżnić
-pamięć feromonu od zwykłego przetrwania starej trasy.
+warm: jeden obiekt ACO przez wszystkie fazy, reroute() usuwa feromon z uszkodzonych łączy.
+cold: w każdej fazie nowy obiekt na grafie po awariach.
+Oba warianty mają ten sam budżet i losowanie Random(1000 * k + seed); faza 1 to protokół walidacji
+z aco_tuning. Zapisujemy też, czy poprzednia trasa przetrwała awarię.
 """
 import argparse
 import random
@@ -47,7 +35,7 @@ from src.metrics import cost_ratio, route_hops, time_metrics
 from src.simulation import choose_failed_element, graph_after_failure
 from src.structures_and_data.topology import DATA_DIR
 
-FINAL_CONFIG = {"alpha": 0.5, "beta": 0.5, "rho": 0.1, "q": 0.01}   # etap D, 1. miejsce siatki
+FINAL_CONFIG = {"alpha": 0.5, "beta": 0.5, "rho": 0.1, "q": 0.01}   # 1. miejsce w rankingu strojenia
 N_FAILURES = 3
 N_TUNING_PAIRS, N_PAIRS = 20, 30                                      # pary walidacyjne ze strojenia
 FAILURE_RULE = "dijkstra_sequence_edge"
@@ -259,7 +247,7 @@ def check_consistency(raw, sequences):
 
 
 def check_final_config(results):
-    """Zamrożona konfiguracja musi być 1. miejscem rankingu strojenia (etap D)."""
+    """Zamrożona konfiguracja musi być 1. miejscem rankingu strojenia."""
     path = Path(results) / "aco_tuning_ranking.csv"
     if not path.exists():
         return f"brak {path}, nie sprawdzono zgodności z rankingiem"

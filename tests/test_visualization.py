@@ -38,8 +38,7 @@ def ratio(phase):
     return None if final.best_cost is None else final.best_cost / phase.optimum.cost
 
 
-# --- zgodność z protokołem eksperymentów -------------------------------------------------------------
-
+# zgodność z protokołem eksperymentów
 @pytest.mark.parametrize("topology", TOPOLOGIES)
 @pytest.mark.parametrize("failure", ["edge", "node"])
 def test_single_failure_reproduces_stage_c_validation(topology, failure):
@@ -80,7 +79,7 @@ def test_three_failures_reproduce_stage_e(topology, variant):
         assert ";".join("-".join(e) for e in phase.failed_edges) == sequence[k]["failed_edges"]
 
 
-@pytest.mark.skipif(not (RESULTS / "aco_multi_failure_raw.csv").exists(), reason="brak wyników etapów C i E")
+@pytest.mark.skipif(not (RESULTS / "aco_multi_failure_raw.csv").exists(), reason="brak wyników eksperymentów")
 @pytest.mark.parametrize("topology", TOPOLOGIES)
 def test_matches_official_csv_and_is_labelled_official(topology):
     for failures in (1, 3):
@@ -92,7 +91,7 @@ def test_matches_official_csv_and_is_labelled_official(topology):
 
 
 def test_no_route_is_reported_as_failure_not_as_route():
-    """Rzeczywisty przypadek z etapu E: Geant2010, para 22, seed 4, cold, awaria 3 bez trasy ACO."""
+    """Przypadek z aco_multi_failure: Geant2010, para 22, seed 4, cold, awaria 3 bez trasy ACO."""
     sim = sim_for("Geant2010", 22, "edge", 3, "cold", 4)
     last = sim.phases[3]
     assert last.final.best_path is None and last.optimum.path is not None
@@ -126,8 +125,7 @@ def test_recording_does_not_change_results():
     assert recorded.graph is graph
 
 
-# --- mrówki, feromon, awarie ------------------------------------------------------------------------
-
+# mrówki, feromon, awarie
 @pytest.mark.parametrize("args", [("Ans", 0, "node", 1, "warm"), ("Geant2010", 1, "edge", 3, "warm"),
                                   ("Deltacom", 0, "edge", 1, "cold")])
 def test_ant_walks_use_only_working_links(args):
@@ -225,15 +223,14 @@ def test_warm_does_not_inherit_previous_route():
 
 
 def test_pair_without_possible_failure_shows_only_before():
-    """Ans, para 16->15 (etap E): każde łącze trasy Dijkstry odcina cel, więc awarii nie ma."""
+    """Ans, para 16->15: każde łącze trasy Dijkstry odcina cel, więc awarii nie ma."""
     index = pairs("Ans").index(("16", "15"))
     sim = sim_for("Ans", index, "edge", 3, "warm", 0)
     assert sim.status == "no_failure" and len(sim.phases) == 1
     assert "brak awarii możliwej bez odcięcia celu" in official.demo_reasons(sim)
 
 
-# --- opis i oznaczenia ---------------------------------------------------------------------------------
-
+# opis i oznaczenia
 def test_custom_configuration_is_labelled_demo(tmp_path):
     graph = tuning.cached_topology("Ans")
     source, target = pairs("Ans")[0]
@@ -264,8 +261,7 @@ def test_narration_separates_route_delay_from_computation_time():
     assert "optimum Dijkstry" in end and "iteracji" in end
 
 
-# --- rysowanie i sterowanie ------------------------------------------------------------------------------
-
+# rysowanie i sterowanie
 @pytest.fixture
 def pygame_module():
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")

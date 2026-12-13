@@ -3,7 +3,7 @@
 Każda komenda uruchamia jedno okno z dużym grafem rzeczywistej sieci (Internet Topology Zoo). Odtwarzany jest
 cały przebieg: eksploracja, feromon, najlepsza trasa, awaria, adaptacja i porównanie z optimum Dijkstry.
 Wszystkie scenariusze poniżej to **przebiegi z eksperymentów** (para walidacyjna, seed, scenariusz awarii
-i budżet jak w etapach C i E). Aplikacja sama sprawdza trasy z plikami CSV i pokazuje to w nagłówku
+i budżet jak w walidacji strojenia albo w eksperymencie z trzema awariami). Aplikacja sama sprawdza trasy z plikami CSV i pokazuje to w nagłówku
 („zgodny z CSV”). Przykłady są ilustracją. Nie zastępują wyników zagregowanych (30 par × 10 seedów) i nie
 dowodzą przewagi żadnego wariantu.
 
@@ -67,7 +67,7 @@ python run_visualization.py Geant2010 --pair 1 --failure node
 python run_visualization.py Geant2010 --pair 1 --failures 3
 ```
 
-- Para 1: TR → RS, seed 0, warm, sekwencja z etapu E (awarie się kumulują):
+- Para 1: TR → RS, seed 0, warm, sekwencja z aco_multi_failure (awarie się kumulują):
   1. RO – HU: optimum 15,52 ms, ACO 15,52 ms (iteracja 2),
   2. BG – HU: optimum 26,78 ms, ACO 26,78 ms (iteracja 14; po drodze trasy +21,1% i +6,7%),
   3. HU – SK: optimum 30,63 ms, ACO 30,63 ms (iteracja 10).
@@ -87,7 +87,7 @@ python run_visualization.py Deltacom --pair 1
   15,94 ms (+5,7%), czyli ACO **nie mieści się** w progu 5% w budżecie 10 × 50.
 - Wybór: pierwsza para Deltacom, w której ACO przed awarią mieści się w 5%, a po awarii (warm) nie.
 - Zjawisko: na Deltacom kolonia potrzebuje więcej iteracji i nie musi dojść do optimum w budżecie (sieci
-  różnią się nie tylko wielkością, ale też strukturą i długością tras). W walidacji C
+  różnią się nie tylko wielkością, ale też strukturą i długością tras). W walidacji strojenia
   nastrojone ACO na Deltacom nie mieści się w 5% w około jednej trzeciej przebiegów po awarii (67,6% w progu).
 
 ## 5. Dwie konfiguracje parametrów (uzupełniająco)
@@ -98,11 +98,11 @@ python run_visualization.py Geant2010 --pair 1 --alpha 1 --beta 2 --q 100
 ```
 
 - Ta sama para i ta sama awaria (RO – HU). Pierwsza komenda: konfiguracja nastrojona. Druga: konfiguracja
-  bazowa z etapu 4 (α 1, β 2, ρ 0,1, Q 100), też liczona w walidacji C (oznaczenie „konfiguracja: bazowa”).
+  bazowa (α 1, β 2, ρ 0,1, Q 100), też liczona w walidacji strojenia (oznaczenie „konfiguracja: bazowa”).
 - Oczekiwane: nastrojona po awarii 15,52 ms = optimum (iteracja 2). Bazowa po awarii 26,78 ms
   (+72,5%), trasa ustalona już w iteracji 1 i bez zmian do końca budżetu.
 - Zjawisko: przy dużym Q i α = 1 feromon szybko utrwala pierwszą znalezioną trasę. To ilustracja wyniku
-  zagregowanego (walidacja C, po awarii, warm i cold razem: bazowa 10–46% przebiegów w progu 5%,
+  zagregowanego (walidacja strojenia, po awarii, warm i cold razem: bazowa 10–46% przebiegów w progu 5%,
   nastrojona 68–100%, zależnie od sieci), a nie jego dowód.
   Mechanizm „przedwczesnej stagnacji” jest hipotezą, której osobno nie weryfikowano.
 
@@ -126,6 +126,6 @@ python run_visualization.py Geant2010 --pair 1 --failures 3 --variant cold
 
 - Własna para (`python run_visualization.py Ans 0 7`) albo inne parametry dają przebieg oznaczony jako
   **DEMONSTRACJA** (fioletowa etykieta z powodem). Taki przebieg nie jest wynikiem eksperymentu.
-- Czas Dijkstry w fazie 0 przebiegów etapu E był mierzony na `restricted_view` bez uszkodzeń (dlatego jest
+- Czas Dijkstry w fazie 0 przebiegów z trzema awariami był mierzony na `restricted_view` bez uszkodzeń (dlatego jest
   około 2× większy niż w pomiarze pojedynczej awarii). Grafy po awarii to `restricted_view` w obu
   algorytmach, a na zwykłej kopii grafu oba działają szybciej.

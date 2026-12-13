@@ -1,9 +1,7 @@
-"""Okno pygame: demonstracja ACO na jednym dużym grafie sieci (przed awarią i po kolejnych awariach).
+"""Okno pygame z demonstracją ACO: graf sieci, panel z wynikami i oś czasu faz.
 
-Układ: nagłówek, graf z narracją i legendą, kolumna z etapami, wskaźnikami i wykresem zbieżności bieżącej
-fazy, pasek odtwarzania z osią czasu faz. Klawisz D dzieli graf na dwa panele: ślad Dijkstry i ACO.
-Wszystko, co rysujemy, pochodzi z Simulation (frames.py): rzeczywiste ścieżki mrówek, feromon i trasy.
-Ruch mrówki między węzłami w trakcie odtwarzania to tylko interpolacja zapisanej ścieżki.
+Klawisz D dodaje panel z przebiegiem Dijkstry. Ścieżki mrówek i feromon pochodzą z frames.Simulation,
+ruch mrówek między węzłami to tylko interpolacja.
 """
 import math
 
@@ -21,7 +19,7 @@ PHASE_END_HOLD_S = 1.0                   # zatrzymanie na końcu fazy
 HOLD_DELAY_S = 0.35                      # po tym czasie przytrzymana strzałka zaczyna przewijać
 HOLD_MAX_RATE = 60
 
-# kolory (ciemny motyw; Dijkstra, ACO i awaria sprawdzone walidatorem palety na tle SURFACE)
+# kolory (ciemny motyw)
 PAGE = (12, 12, 14)
 SURFACE = (24, 24, 27)
 RAISED = (38, 38, 42)
@@ -160,8 +158,7 @@ def path_edges(path):
     return [] if path is None else list(zip(path, path[1:]))
 
 
-# --- odtwarzanie -----------------------------------------------------------------------------------
-
+# odtwarzanie
 class Player:
     """Bieżąca klatka, play/pauza, tempo, postęp animacji mrówek do następnej klatki."""
 
@@ -258,8 +255,7 @@ class Player:
             self.elapsed = 0.0
 
 
-# --- układ -----------------------------------------------------------------------------------------
-
+# układ
 class Layout:
     def __init__(self, size):
         w, h = size
@@ -364,8 +360,7 @@ class ControlBar:
         text(surface, self.fonts.small, "F awaria · D Dijkstra · Z przybliżenie · Esc", (x, y + 1), INK3, "topright")
 
 
-# --- rysowanie -------------------------------------------------------------------------------------
-
+# rysowanie
 class Renderer:
     def __init__(self, sim, size=DEFAULT_SIZE, results=None):
         self.sim = sim
@@ -415,8 +410,7 @@ class Renderer:
     def label(self, node):
         return name(self.sim.graph, node)
 
-    # --- elementy grafu ---------------------------------------------------------------------------
-
+    # elementy grafu
     def draw_base(self, surface, pos, phase):
         failed = {frozenset(e) for e in phase.failed_edges}
         dead_nodes = set(phase.failed_nodes)
@@ -581,8 +575,7 @@ class Renderer:
             pygame.draw.rect(surface, PAGE, box, border_radius=round(6 * s))
             surface.blit(image, image.get_rect(center=box.center))
 
-    # --- panele grafu -----------------------------------------------------------------------------
-
+    # panele grafu
     def draw_aco(self, surface, rect, tick, progress):
         sim = self.sim
         phase_index, iteration = sim.ticks[tick]
@@ -693,8 +686,7 @@ class Renderer:
             r = text(surface, self.fonts.small, label, (x + w + round(8 * s), y), INK2, "midleft")
             x = r.right + round(22 * s)
 
-    # --- kolumna: etapy, wskaźniki, wykres -------------------------------------------------------
-
+    # kolumna: fazy, wskaźniki, wykres
     def draw_rail(self, surface, tick):
         sim = self.sim
         rail = self.layout.rail
@@ -734,7 +726,7 @@ class Renderer:
         pygame.draw.line(surface, BORDER, (x, y), (x + width, y))
         y += round(12 * s)
 
-        # 1. jakość trasy: modelowane opóźnienie (ms), nie czas obliczeń
+        # opóźnienie trasy w modelu sieci (ms), nie czas obliczeń
         text(surface, self.fonts.small, "Opóźnienie trasy ACO (model sieci)", (x, y), INK2)
         y += self.fonts.small.get_linesize()
         if frame.best_cost is None and iteration == 0:
@@ -751,7 +743,7 @@ class Renderer:
         text(surface, self.fonts.small, detail, (x, y), INK2)
         y += self.fonts.small.get_linesize() + round(10 * s)
 
-        # 2. iteracja i budżet
+        # iteracja i budżet
         text(surface, self.fonts.small, "Iteracja / budżet", (x, y), INK2)
         y += self.fonts.small.get_linesize()
         text(surface, self.fonts.big, f"{iteration} / {phase.iterations}", (x, y))
@@ -762,7 +754,7 @@ class Renderer:
         text(surface, self.fonts.small, ants, (x, y), INK2)
         y += self.fonts.small.get_linesize() + round(10 * s)
 
-        # 3. czas obliczeń: tylko z oficjalnego pomiaru
+        # czas obliczeń tylko z oficjalnego pomiaru
         text(surface, self.fonts.small, "Czas obliczeń (oficjalny pomiar)", (x, y), INK2)
         y += self.fonts.small.get_linesize()
         times = self.official.times[phase_index] if self.official.times else None
@@ -826,8 +818,7 @@ class Renderer:
         text(surface, self.fonts.small, "iteracja", (plot.right, plot.bottom + 2), INK3, "topright")
         text(surface, self.fonts.small, "0", (plot.x, plot.bottom + 2), INK3, "topleft")
 
-    # --- nagłówek ------------------------------------------------------------------------------------
-
+    # nagłówek
     def subtitle(self):
         sim = self.sim
         c = sim.config
@@ -871,8 +862,7 @@ class Renderer:
         self.controls.draw(surface, player, mouse)
 
 
-# --- pętla -----------------------------------------------------------------------------------------
-
+# pętla
 def handle_key(player, renderer, key, mods):
     if key == pygame.K_SPACE:
         player.toggle()

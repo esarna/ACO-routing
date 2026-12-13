@@ -1,22 +1,13 @@
-"""Przebieg demonstracji rozpisany na iteracje ACO, zgodnie z protokołem eksperymentów C-E. Nie zależy od pygame.
+"""Przebieg demonstracji rozpisany na iteracje ACO (bez pygame).
 
-Fazy: 0 = przed awarią, k = po awarii k. Awaria pojedyncza (łącze albo węzeł) to scenariusz walidacji etapu C
-(build_scenarios: element trasy Dijkstry, niezależny od ACO, nie odcina celu). Trzy awarie to sekwencja
-etapu E (failure_sequence: kumulujące się łącza). Dijkstra liczy optimum od nowa w każdej fazie.
+Fazy: 0 = przed awarią, k = po awarii k. Pojedyncza awaria pochodzi z build_scenarios (jak w walidacji
+strojenia), trzy awarie z failure_sequence (aco_multi_failure). Optimum Dijkstry liczymy w każdej fazie.
 
-ACO (AntColonyRouteFinder, bez zmian w algorytmie):
-- przed awarią: AntColonyRouteFinder(graf, seed), budżet przed awarią,
-- warm: obiekt z seedem 1000 + seed i kopią feromonów z treningu; w fazie k losowanie Random(1000 * k + seed),
-  reroute() na grafie po awariach 1..k (feromon uszkodzonych elementów znika, reszta zostaje),
-- cold: w fazie k nowy obiekt AntColonyRouteFinder(graf po awariach, seed=1000 * k + seed).
-Żaden wariant nie dostaje z urzędu poprzedniej trasy: najlepsza trasa fazy to najlepsza trasa znaleziona
-w tej fazie. Jedna klatka = jedna iteracja (find_route(..., 1)); wynik jest taki sam jak jedno wywołanie na
-cały budżet (test_stepping_reproduces_experiment_rows). Czasów z tego przebiegu nie pokazujemy jako czasu
-obliczeń: krokowe wywołania i zapis ścieżek dokładają narzut.
-
-Ścieżki mrówek zapisuje RecordingColony: na czas budowy jednej ścieżki podstawia graf, który notuje węzły,
-z których mrówka wybierała następny krok. Losowanie, kolejność operacji i feromon są te same
-(test_recording_does_not_change_results).
+warm: obiekt z seedem 1000 + seed i feromonem z treningu; w fazie k Random(1000 * k + seed) i reroute().
+cold: w fazie k nowy AntColonyRouteFinder(graf po awariach, seed=1000 * k + seed).
+Jedna klatka to jedna iteracja (find_route(..., 1)), wynik jest taki sam jak przy jednym wywołaniu na cały
+budżet. RecordingColony tylko zapisuje ścieżki mrówek, nie zmienia losowania ani feromonu. Czasy z tego
+przebiegu nie są czasem obliczeń.
 """
 import heapq
 import math
@@ -230,7 +221,7 @@ def failures_for(graph, topology, source, target, pair_index, pairs, failure_kin
             return [((tuple(element),), (), tuple(element))], "complete"
         return [((), (element,), element)], "complete"
     if failure_kind != "edge":
-        raise ValueError("sekwencja awarii obejmuje tylko łącza (jak w etapie E)")
+        raise ValueError("sekwencja awarii obejmuje tylko łącza (jak w aco_multi_failure)")
     phases, status = failure_sequence(graph, source, target, FAILURE_SEED + index, n_failures)
     result = [(p["failed_edges"], (), p["failed_edge"]) for p in phases[1:]]
     return result, (status if result else "no_failure")

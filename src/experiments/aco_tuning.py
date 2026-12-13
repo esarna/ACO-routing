@@ -279,8 +279,7 @@ def quality_fields(result, optimal_cost):
     return {name: fields[name] for name in ("found", "cost_ratio", "within_5")}
 
 
-# --- części, manifesty i wznawianie -------------------------------------------------------------
-
+# części, manifesty i wznawianie
 def digest(paths, root=ROOT):
     """sha256 plików z ujednoliconymi końcami linii (ten sam odcisk po checkoucie na Windows i Linux)."""
     sha = hashlib.sha256()

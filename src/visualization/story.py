@@ -1,4 +1,4 @@
-"""Opisy etapów demonstracji (narracja) i nazwy elementów. Nie zależy od pygame."""
+"""Narracja demonstracji i nazwy elementów. Nie zależy od pygame."""
 from src.visualization.frames import route_survives
 
 WITHIN = 1.05
@@ -33,7 +33,7 @@ def phase_title(sim, k):
 
 
 def phase_result(sim, k):
-    """Krótki wynik zakończonej fazy (do listy etapów)."""
+    """Krótki wynik zakończonej fazy (do listy faz)."""
     phase = sim.phases[k]
     final = phase.final
     if final.best_cost is None:

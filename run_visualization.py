@@ -1,15 +1,14 @@
-"""Demonstracja ACO na rzeczywistej topologii: eksploracja, awaria, adaptacja, porównanie z Dijkstrą (pygame).
+"""Demonstracja ACO w oknie pygame: eksploracja, awaria, adaptacja i porównanie z Dijkstrą.
 
-    python run_visualization.py Ans --pair 0                              # jedna awaria łącza
-    python run_visualization.py Geant2010 --pair 1 --failures 3           # trzy kolejne awarie łączy
-    python run_visualization.py Geant2010 --pair 1 --failure node         # awaria węzła
-    python run_visualization.py Deltacom --pair 0 --variant cold          # wariant cold
-    python run_visualization.py Ans 0 7 --alpha 2 --q 100                 # własna para i parametry: demonstracja
-    python run_visualization.py --help
+    python run_visualization.py Ans --pair 1
+    python run_visualization.py Geant2010 --pair 1 --failures 3
+    python run_visualization.py Geant2010 --pair 1 --failure node
+    python run_visualization.py Deltacom --pair 1 --variant cold
+    python run_visualization.py Ans 0 7 --alpha 2 --q 100       # własna para i parametry
 
-Domyślnie: konfiguracja badawcza (alpha 0.5, beta 0.5, rho 0.1, Q 0.01), budżety 20x50 przed i 10x50 po
-awarii, para walidacyjna nr 0. Awaria jest wybierana tak jak w eksperymentach (trasa Dijkstry, niezależnie od
-ACO). Przebieg zgodny z eksperymentem jest oznaczony w nagłówku i sprawdzany z CSV; każdy inny to demonstracja.
+Domyślnie: konfiguracja nastrojona (alpha 0.5, beta 0.5, rho 0.1, Q 0.01), 20x50 przed awarią i 10x50 po
+awarii, para walidacyjna nr 0. Awaria jest wybierana z trasy Dijkstry, tak jak w eksperymentach. Przebieg
+z eksperymentu jest sprawdzany z CSV, pozostałe są oznaczane jako demonstracja. Gotowe scenariusze: DEMO.md.
 """
 import argparse
 
@@ -47,7 +46,7 @@ def parser():
     p.add_argument("--size", type=parse_size, default=DEFAULT_SIZE, help="rozmiar okna, np. 1600x900")
     p.add_argument("--play", action="store_true", help="odtwarzanie od razu po starcie")
 
-    aco = p.add_argument_group("ACO (inne niż domyślne = demonstracja, nie wynik eksperymentu)")
+    aco = p.add_argument_group("ACO (ustawienia spoza eksperymentów są oznaczane jako demonstracja)")
     aco.add_argument("--ants", type=int, default=RESEARCH_BUDGET["ants"], help="mrówki na iterację przed awarią")
     aco.add_argument("--iterations", type=int, default=RESEARCH_BUDGET["iterations"], help="iteracje przed awarią")
     aco.add_argument("--reroute-ants", type=int, default=RESEARCH_BUDGET["reroute_ants"],
