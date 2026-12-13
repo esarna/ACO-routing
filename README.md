@@ -28,6 +28,7 @@ Wymagany Python 3.12+ (testowane na 3.14).
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+pip install -r requirements-dev.txt   # opcjonalnie: do tego Ruff (lint), dla osób rozwijających kod
 ```
 
 Wszystkie polecenia uruchamiamy z katalogu głównego repo (inaczej nie zadziała import `src`).
@@ -185,7 +186,10 @@ python -m pytest tests/algorithms/aco               # tylko ACO
 python -m pytest tests/test_topology.py             # wczytywanie topologii, model opóźnień
 python -m pytest tests/algorithms/aco/test_aco.py::test_same_seed_gives_same_result   # jeden test
 python -m pytest tests/algorithms/aco -v            # z nazwami testów
+ruff check .                                        # lint (requirements-dev.txt)
 ```
+
+`tests/test_analysis.py` to test dymny całej analizy: liczy wszystkie eksperymenty w małej skali i trwa około minuty.
 
 ### Pozostałe
 

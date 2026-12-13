@@ -2,6 +2,7 @@
 import random
 
 import networkx as nx
+import pandas as pd
 import pytest
 
 from src.algorithms.aco.aco import AntColonyRouteFinder
@@ -143,3 +144,45 @@ def test_warm_and_cold_use_identical_failure_in_memory_experiment():
     assert (warm["algorithm"], cold["algorithm"]) == ("aco_warm", "aco_cold")
     for field in ("failed_element", "failure_kind", "optimal_cost", "reroute_seed"):
         assert warm[field] == cold[field]
+
+
+def ofat_rows(topology, config, before, after, kinds=("edge", "node"), first_pair=0):
+    """Wiersze jak w aco_parameters_raw: before/after to listy cost_ratio na kolejnych parach (None = brak trasy)."""
+    rows = []
+    for i, (b, a) in enumerate(zip(before, after), start=first_pair):
+        for kind in kinds:
+            rows.append({"topology": topology, "config": config, "source": str(i), "target": "t", "seed": 0,
+                         "failure_kind": kind, "cost_ratio_before": b, "cost_ratio": a})
+    return rows
+
+
+def test_best_single_change_rule():
+    from src.experiments.aco_parameters import best_single_change
+
+    good, bad = [1.0, 1.0], [1.5, None]
+    rows = []
+    for topology in ("A", "B"):
+        rows += ofat_rows(topology, "baseline", bad, bad)
+        rows += ofat_rows(topology, "reroute_ants=40", good, good)           # najlepsza, ale zmienia budżet
+        rows += ofat_rows(topology, "alpha=2.0", bad, bad)
+    # beta=4.0: within_5 (1 + 0) / 2 = 0.5, trasy optymalne (0.5 + 0) / 2 = 0.25
+    rows += ofat_rows("A", "beta=4.0", good, [1.04, 1.04]) + ofat_rows("B", "beta=4.0", bad, bad)
+    # rho=0.3: within_5 0.5, trasy optymalne 0.5
+    rows += ofat_rows("A", "rho=0.3", [1.0, 1.5], [1.0, 1.5]) + ofat_rows("B", "rho=0.3", [1.0, 1.5], [1.0, 1.5])
+    config, table = best_single_change(pd.DataFrame(rows))
+    scores = table.set_index("config")["score"]
+    assert scores["beta=4.0"] == scores["rho=0.3"] == 0.5            # remis w within_5
+    assert config["config"] == "rho=0.3"                             # więcej tras optymalnych rozstrzyga
+    assert config["rho"] == 0.3 and config["alpha"] == BASELINE["alpha"]
+    assert not table.set_index("config").loc["reroute_ants=40", "candidate"]
+
+
+def test_best_single_change_counts_each_run_before_failure_once():
+    from src.experiments.aco_parameters import best_single_change
+
+    # przed awarią: para 0 dobra (w wierszach edge i node), para 1 zła tylko w jednym wierszu
+    rows = ofat_rows("A", "alpha=0.5", [1.0], [1.0]) + ofat_rows("A", "alpha=0.5", [1.5], [1.5], kinds=("edge",), first_pair=1)
+    rows += ofat_rows("A", "baseline", [1.5], [1.5])
+    _, table = best_single_change(pd.DataFrame(rows))
+    row = table.set_index("config").loc["alpha=0.5"]
+    assert row["within_5_before"] == 0.5 and row["within_5_after"] == pytest.approx(2 / 3)

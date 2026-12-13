@@ -226,6 +226,43 @@ def compare_with_baseline(raw):
     return pd.DataFrame(comparison)
 
 
+WITHIN = 1.05
+# reroute_ants zmienia budżet mrówek po awarii, a strojenie porównuje konfiguracje przy stałym budżecie
+OFAT_CANDIDATE_PARAMS = ("alpha", "beta", "rho")
+
+
+def best_single_change(raw):
+    """Reguła wyboru najlepszej pojedynczej zmiany OFAT. Zwraca (konfiguracja, tabela wyników).
+
+    Reguła ustalona przed przeliczeniem Geant2010 i Deltacom po poprawce wyboru awarii:
+    - kandydaci: zmiany alpha, beta albo rho względem bazowej (bez reroute_ants, bo to zmiana budżetu),
+    - wynik konfiguracji: jak w rankingu strojenia, średnia z within_5 przed awarią i within_5 po awarii,
+      najpierw w każdej topologii, potem średnia topologii (każda waży tyle samo); brak trasy = porażka,
+    - przed awarią każdy przebieg (para, seed) liczy się raz, choć jest w wierszach obu rodzajów awarii,
+    - remis rozstrzyga tak samo uśredniony odsetek tras optymalnych, potem kolejność w VARIATIONS.
+    Wybrana zmiana jest najlepszą pojedynczą zmianą także wtedy, gdy nie jest lepsza od bazowej.
+    """
+    before = raw.drop_duplicates(["topology", "config", "source", "target", "seed"])
+    phases = {
+        "before": before.assign(within_5=before["cost_ratio_before"] <= WITHIN,
+                                optimal=before["cost_ratio_before"] <= OPTIMAL_RATIO),
+        "after": raw.assign(within_5=raw["cost_ratio"] <= WITHIN, optimal=raw["cost_ratio"] <= OPTIMAL_RATIO),
+    }
+    per_topology = pd.concat([frame.groupby(["config", "topology"])[["within_5", "optimal"]].mean()
+                              .rename(columns=lambda c: f"{c}_{phase}") for phase, frame in phases.items()], axis=1)
+    per_topology["score"] = (per_topology["within_5_before"] + per_topology["within_5_after"]) / 2
+    per_topology["optimal_score"] = (per_topology["optimal_before"] + per_topology["optimal_after"]) / 2
+    table = per_topology.groupby("config").mean()
+
+    order = [config["config"] for config in configurations()]
+    table = table.reindex([name for name in order if name in table.index])
+    table["candidate"] = [name != "baseline" and name.split("=")[0] in OFAT_CANDIDATE_PARAMS for name in table.index]
+    candidates = table[table["candidate"]]
+    best = candidates.sort_values(["score", "optimal_score"], ascending=False, kind="stable").index[0]
+    config = next(config for config in configurations() if config["config"] == best)
+    return config, table.reset_index()
+
+
 def run_experiment(topology, n_pairs, seeds, failure_kinds=("edge", "node")):
     graph = load_topology(topology)
     scenarios, counts = build_scenarios(graph, topology, n_pairs, failure_kinds)

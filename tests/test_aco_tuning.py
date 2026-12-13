@@ -7,7 +7,8 @@ from src.config import TOPOLOGIES
 from src.experiments.aco_parameters import BASELINE as OFAT_BASELINE
 from src.experiments.aco_parameters import build_scenarios, run_configuration
 from src.experiments.aco_tuning import (BASELINE, GRID, PARAMS, config_name, grid_configurations, rank_configurations,
-                                        result_fields, run_task, select_configurations, split_pairs, summarize)
+                                        measure_time, result_fields, run_task, select_configurations, split_pairs,
+                                        summarize)
 from src.experiments.analysis import bootstrap_mean, paired_difference
 from src.structures_and_data.pairs import sample_pairs
 from src.structures_and_data.result import RouteResult
@@ -87,6 +88,22 @@ def test_all_configurations_and_warm_cold_share_the_failure():
         assert phase in ("after_warm", "after_cold")
         assert failure == expected[kind]
     assert all(row["failure_source"] == "dijkstra_fixed" for row in base_rows if row["phase"] != "before")
+
+
+def test_time_measurement_uses_the_same_failure_for_every_role():
+    graph = load_topology("Ans")
+    pairs = sample_pairs(graph, 3, seed=0)
+    selected = {"bazowa": BASELINE, "inna": {"alpha": 0.5, "beta": 0.5, "rho": 0.1, "q": 0.01}}
+    times = measure_time(selected, {"Ans": pairs}, [0, 1])
+    scenarios, _ = build_scenarios(graph, "Ans", len(pairs), failure_kinds=("edge",), pairs=pairs)
+    expected = {(s["source"], s["target"]): (s["scenario_id"], s["failed_element"]) for s in scenarios}
+
+    after = times[times["phase"] == "after_warm"]
+    assert len(after) == len(scenarios) * len(selected) * 2
+    assert (after["failure_source"] == "dijkstra_fixed").all()
+    for (source, target), group in after.groupby(["source", "target"]):
+        assert set(zip(group["scenario_id"], group["failed_element"])) == {expected[source, target]}
+    assert len(times[times["phase"] == "before"]) == len(after)
 
 
 def test_selection_keeps_aco_and_control_separate():
