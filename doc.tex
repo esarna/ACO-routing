@@ -1,8 +1,5 @@
-\documentclass[12pt,a4paper]{article}
+\documentclass[11pt,a4paper]{article}
 
-% -------------------------------------------------
-% Pakiety
-% -------------------------------------------------
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
 \usepackage[polish]{babel}
@@ -18,60 +15,40 @@
 \usepackage{amsmath}
 \usepackage{amssymb}
 \usepackage{xcolor}
-\usepackage{hyperref}
-\usepackage{url}
+\usepackage{graphicx}
+\usepackage{caption}
 \usepackage{float}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{url}
+\usepackage{hyperref}
 
-\geometry{
-    left=2.5cm,
-    right=2.5cm,
-    top=2.5cm,
-    bottom=2.5cm
-}
-
+\geometry{left=2.5cm, right=2.5cm, top=2.5cm, bottom=2.5cm}
 \onehalfspacing
-
-\hypersetup{
-    colorlinks=true,
-    linkcolor=black,
-    urlcolor=blue,
-    citecolor=black
-}
-
-\setlist[itemize]{itemsep=3pt, topsep=4pt}
-\setlist[enumerate]{itemsep=3pt, topsep=4pt}
-
-\renewcommand{\arraystretch}{1.2}
-
-% -------------------------------------------------
-% Dokument
-% -------------------------------------------------
+\hypersetup{colorlinks=true, linkcolor=black, urlcolor=blue, citecolor=black}
+\setlist[itemize]{itemsep=2pt, topsep=4pt}
+\setlist[enumerate]{itemsep=2pt, topsep=4pt}
+\renewcommand{\arraystretch}{1.15}
+\captionsetup{font=small, labelfont=bf}
+\graphicspath{{analysis/}{analysis/zrzuty/}}
+\floatname{algorithm}{Algorytm}
+\algrenewcommand\algorithmicrequire{\textbf{Wejście:}}
+\algrenewcommand\algorithmicensure{\textbf{Wyjście:}}
+\newcommand{\wf}{\texttt{within\_5}}
+\newcolumntype{R}{>{\raggedleft\arraybackslash}X}
 
 \begin{document}
-
-% -------------------------------------------------
-% Strona tytułowa
-% -------------------------------------------------
+\sloppy
 
 \begin{titlepage}
     \centering
-
     \vspace*{2cm}
-
     {\Large Algorytmy inteligentne inspirowane naturą\par}
-
     \vspace{2cm}
-
-    {\Huge\bfseries
-    Algorytm mrówkowy (ACO) do routingu odpornego na awarie w sieciach komputerowych
-    \par}
-
+    {\Huge\bfseries Algorytm mrówkowy (ACO) do routingu odpornego na awarie w sieciach komputerowych\par}
     \vspace{1.5cm}
-
-    {\Large Dokumentacja projektu\par}
-
+    {\Large Dokumentacja końcowa projektu\par}
     \vfill
-
     \begin{flushleft}
     \textbf{Skład zespołu:}
     \begin{itemize}
@@ -82,1771 +59,1267 @@
         \item Antonina Szulik.
     \end{itemize}
     \end{flushleft}
-
     \vfill
-
     {\large Rok akademicki 2026/2027\par}
-
 \end{titlepage}
 
 \tableofcontents
 \newpage
 
-% -------------------------------------------------
-\section{Temat projektu}
-% -------------------------------------------------
+% =====================================================================
+\section{Wprowadzenie}
+% =====================================================================
 
-Tematem projektu jest zastosowanie algorytmu mrówkowego
-\textit{Ant Colony Optimization} (ACO) do wyznaczania tras w sieciach
-komputerowych, ze szczególnym uwzględnieniem sytuacji, w których w trakcie
-działania systemu następuje awaria połączenia lub węzła.
+\subsection{Temat i motywacja}
 
-Sieć komputerowa jest reprezentowana jako graf ważony. Wierzchołki
-odpowiadają routerom lub innym urządzeniom sieciowym, natomiast krawędzie
-reprezentują połączenia pomiędzy nimi. Każda krawędź posiada koszt,
-który w projekcie stanowi przybliżenie kosztu transmisji lub opóźnienia.
+Tematem projektu jest zastosowanie algorytmu mrówkowego \textit{Ant Colony Optimization} (ACO) do wyznaczania
+tras w sieciach komputerowych, w szczególności w sytuacji, gdy w trakcie działania sieci ulega awarii łącze albo
+router. Sieć jest reprezentowana jako graf ważony: wierzchołki odpowiadają węzłom sieci, krawędzie łączom,
+a waga krawędzi przybliża opóźnienie transmisji. ACO porównujemy z algorytmem Dijkstry, który dla aktualnego
+grafu zawsze wyznacza trasę optymalną i dlatego służy jako punkt odniesienia.
 
-Algorytm ACO jest porównywany z algorytmem Dijkstry, który pełni rolę
-rozwiązania referencyjnego. Dijkstra pozwala wyznaczyć optymalną,
-najkrótszą trasę dla aktualnego grafu, dlatego może być wykorzystany
-do oceny jakości tras znalezionych przez ACO.
+W rzeczywistej sieci stan połączeń zmienia się w czasie: łącza i routery ulegają awariom, zmieniają się koszty
+i obciążenie. Klasyczny algorytm najkrótszej ścieżki po każdej zmianie liczy trasę od nowa. Algorytm mrówkowy
+przechowuje natomiast informację o wcześniejszych dobrych trasach w postaci feromonu, który może posłużyć do
+szybszej adaptacji. Ta obietnica jest często powtarzana w literaturze o routingu rojowym i chcieliśmy sprawdzić,
+ile z niej zostaje w kontrolowanym eksperymencie na rzeczywistych topologiach.
 
-% -------------------------------------------------
-\section{Uzasadnienie wyboru tematu}
-% -------------------------------------------------
+\subsection{Inspiracja naturą}
 
-Routing jest naturalnym zastosowaniem algorytmów rojowych. Sieć można
-bezpośrednio przedstawić jako graf, a poszukiwanie dobrej trasy jest
-problemem optymalizacyjnym.
-
-W praktycznej sieci jej stan może zmieniać się w czasie. Mogą wystąpić:
+Mrówki szukające pożywienia zostawiają na drodze feromon. Kolejne osobniki wybierają z większym
+prawdopodobieństwem ścieżki o silniejszym śladzie, a feromon z czasem paruje. Ponieważ krótszą ścieżkę można
+przejść więcej razy w tym samym czasie, ślad na niej rośnie szybciej i kolonia jako całość ,,wybiera'' krótszą
+drogę, choć żadna mrówka nie zna całej mapy. Zjawisko to opisano doświadczalnie dla mrówki argentyńskiej
+\cite{deneubourg1990, goss1989}. Ważne są tu trzy cechy, które wracają w dalszej części dokumentu:
 
 \begin{itemize}
-    \item awarie pojedynczych połączeń,
-    \item awarie routerów lub innych węzłów,
-    \item zmiany dostępności tras,
-    \item zmiany kosztów transmisji,
-    \item przeciążenia wybranych fragmentów sieci.
+    \item \textbf{komunikacja pośrednia (stygmergia)}: osobniki nie komunikują się bezpośrednio, tylko przez
+          zmiany środowiska, czyli ślad feromonowy;
+    \item \textbf{samoorganizacja}: dobra ścieżka wyłania się z wielu prostych lokalnych decyzji, bez centralnego
+          planu;
+    \item \textbf{dodatnie i ujemne sprzężenie zwrotne}: odkładanie feromonu wzmacnia dobre ścieżki, a parowanie
+          pozwala zapominać ścieżki, które przestały być dobre.
 \end{itemize}
 
-Klasyczne algorytmy najkrótszej ścieżki, takie jak Dijkstra, po zmianie
-topologii wyznaczają rozwiązanie ponownie. ACO wykorzystuje natomiast
-populację prostych agentów i informację feromonową gromadzoną podczas
-wcześniejszych iteracji.
+\subsection{Uzasadnienie wyboru tematu}
 
-Projekt pozwala więc zbadać jedne z najważniejszych własności metod
-inspirowanych naturą:
+Routing jest naturalnym zastosowaniem algorytmów rojowych: sieć to graf, trasa to ścieżka w grafie, a historyczne
+systemy AntNet \cite{antnet} i AntHocNet \cite{anthocnet} pokazały, że rojowe sterowanie ruchem jest możliwe.
+Temat pozwala zbadać kilka pojęć omawianych na wykładzie (adaptację, decentralizację, samoorganizację,
+równowagę eksploracji i eksploatacji, przedwczesną zbieżność, odporność na zakłócenia, wpływ hiperparametrów
+i koszt obliczeń) na danych z rzeczywistych sieci z Internet Topology Zoo \cite{zoo}, a nie tylko na losowych
+grafach. Jednocześnie problem ma znane rozwiązanie optymalne, więc jakość ACO można zmierzyć dokładnie.
 
-\begin{itemize}
-    \item adaptację,
-    \item decentralizację,
-    \item samoorganizację,
-    \item równowagę pomiędzy eksploracją i eksploatacją,
-    \item odporność na zakłócenia,
-    \item wpływ pamięci poprzednich rozwiązań,
-    \item wpływ hiperparametrów na działanie algorytmu.
-\end{itemize}
+\subsection{Cel projektu i pytania badawcze}
 
-Dodatkową zaletą tematu jest możliwość prowadzenia eksperymentów na
-rzeczywistych topologiach sieci, a nie jedynie na losowo wygenerowanych
-grafach.
-
-% -------------------------------------------------
-\section{Cel projektu i pytania badawcze}
-% -------------------------------------------------
-
-Głównym celem projektu jest zbadanie zachowania ACO w problemie routingu
-sieciowego przed i po awarii elementu sieci oraz porównanie otrzymywanych
-wyników z algorytmem Dijkstry.
-
-W projekcie analizowane są następujące pytania:
+Celem projektu jest zbadanie, jak ACO znajduje trasy przed awarią i po niej oraz jak wypada na tle algorytmu
+Dijkstry pod względem jakości trasy i kosztu obliczeń. Pytania badawcze:
 
 \begin{enumerate}
-    \item Jak blisko rozwiązania optymalnego znajduje się trasa wyznaczona przez ACO?
-    \item Jak często ACO jest w stanie znaleźć trasę, jeżeli trasa rzeczywiście istnieje?
-    \item Jak ACO reaguje na awarię połączenia lub węzła?
-    \item Czy zachowanie informacji feromonowej po awarii pomaga w znalezieniu nowej trasy?
-    \item Jak parametry $\alpha$, $\beta$, $\rho$ oraz liczba mrówek wpływają na jakość rozwiązania?
-    \item Jak liczba mrówek wpływa na koszt obliczeniowy ACO oraz jak jakość rozwiązania zmienia się wraz z liczbą iteracji?
-    \item Czy zachowanie algorytmu jest podobne dla sieci o różnej wielkości i strukturze?
+    \item Jak blisko optimum są trasy ACO i jak często ACO w ogóle znajduje trasę w ograniczonym budżecie?
+    \item Jak ACO reaguje na awarię łącza i awarię węzła, także na trzy kolejne awarie?
+    \item Czy feromon zachowany sprzed awarii (wariant \textit{warm}) pomaga w porównaniu ze startem od zera
+          (\textit{cold})?
+    \item Jak parametry $\alpha$, $\beta$, $\rho$, $Q$, liczba mrówek i liczba iteracji wpływają na wynik oraz czy
+          parametry działają niezależnie?
+    \item Ile kosztuje ACO w porównaniu z Dijkstrą i czy przy jakimkolwiek budżecie jest szybsze?
+    \item Jak zachowanie ACO zmienia się w większych sieciach (Cogentco, 197 węzłów; Kdl, 754 węzły)?
+    \item Kiedy, dlaczego i w jakim celu korzystniejszy jest każdy z algorytmów?
 \end{enumerate}
 
-Dla liczby iteracji analizowana jest przede wszystkim jakość rozwiązania
-po kolejnych checkpointach, natomiast czas działania nie jest osobno
-mierzony dla 10, 20 i 50 iteracji. Wszystkie checkpointy pochodzą
-z jednego przebiegu 100-iteracyjnego.
+Nie zakładaliśmy z góry, że ACO powinno wygrać. Dijkstra rozwiązuje badany problem optymalnie, więc pytanie
+brzmi raczej: jak daleko od optimum jest ACO, ile to kosztuje i czy jego cechy (pamięć, losowość,
+lokalność decyzji) dają coś, czego Dijkstra nie daje.
 
-W dalszej części projektu planowane jest również zbadanie:
+\subsection{Zakres i przebieg prac}
 
-\begin{itemize}
-    \item wpływu backtrackingu na zdolność mrówek do wychodzenia ze ślepych gałęzi,
-    \item działania ACO przy kilku kolejnych awariach,
-    \item różnych strategii zachowywania lub osłabiania informacji feromonowej.
-\end{itemize}
+Projekt powstawał etapami. Najpierw przygotowaliśmy dane, model kosztu i Dijkstrę, potem podstawowe ACO
+(Ant System) z historią iteracji i symulację awarii. Pierwsze eksperymenty (ACO bazowe, warm i cold, zmiana jednego
+parametru) ujawniły, że wynik w dużym stopniu zależy od sposobu wyboru awarii i od parametrów, więc ujednoliciliśmy
+wybór awarii (zawsze z trasy Dijkstry, przed uruchomieniem ACO), przeprowadziliśmy pełne strojenie na siatce
+147 konfiguracji i walidację na nowych parach. Na końcu dodaliśmy eksperyment trzech kolejnych awarii, eksperyment
+liczebności kolonii, test skalowalności na dwóch większych sieciach, audyt pomiarów czasu oraz interaktywną
+wizualizację. W pierwotnym planie były też backtracking mrówek i częściowe osłabianie feromonu; nie zostały
+zrealizowane i opisujemy je jako możliwe rozszerzenia (podrozdział~\ref{sec:ograniczenia}).
 
-% -------------------------------------------------
-\section{Zakres projektu}
-% -------------------------------------------------
+\subsection{Podział pracy w zespole}
 
-Projekt został podzielony na kolejne etapy.
+Każda osoba odpowiadała za implementację, analizę i opis swojej części.
 
-\subsection{Etap 1 -- przygotowanie danych i rozwiązania referencyjnego}
+\begin{description}[style=nextline, leftmargin=1cm]
+    \item[Osoba 1: stack technologiczny, dane i model sieci] wybór technologii, pobranie i analiza topologii
+        Internet Topology Zoo, wybór grafów, przygotowanie grafów ważonych, obsługa brakujących współrzędnych,
+        wspólny format wejścia dla obu algorytmów, opis danych.
+    \item[Osoba 2: algorytm Dijkstry] implementacja, koszt i czas, ponowne wyznaczanie trasy po awarii,
+        eksperyment referencyjny, złożoność obliczeniowa, wartości referencyjne do oceny ACO.
+    \item[Osoba 3: algorytm ACO] implementacja Ant System: konstrukcja trasy, heurystyka, parowanie i odkładanie
+        feromonu, parametry $\alpha$, $\beta$, $\rho$, $Q$, liczba mrówek i iteracji, historia iteracji,
+        część teoretyczna.
+    \item[Osoba 4: symulator awarii i eksperymenty adaptacji] integracja ACO i Dijkstry, awarie łączy i węzłów,
+        rerouting z zachowaniem feromonu, scenariusze eksperymentalne, wspólne metryki, eksperymenty warm/cold
+        i parametrów, testy integracyjne, kontrola poprawności wyników.
+    \item[Osoba 5: eksperymenty, analiza i wizualizacja] analiza wyników, porównanie kosztów i czasu,
+        wykresy, wizualizacja tras przed i po awarii, wybór scenariuszy, wnioski i część wynikowa prezentacji.
+\end{description}
 
-\begin{itemize}
-    \item pobranie rzeczywistych topologii z Internet Topology Zoo,
-    \item analiza dostępnych grafów,
-    \item przygotowanie wspólnego modelu grafu,
-    \item obliczenie kosztów krawędzi,
-    \item implementacja algorytmu Dijkstry,
-    \item przygotowanie rozwiązania referencyjnego.
-\end{itemize}
+% =====================================================================
+\section{Przegląd literatury i miejsce projektu}
+% =====================================================================
 
-\subsection{Etap 2 -- implementacja ACO}
+\subsection{Od biologii do metaheurystyki}
 
-\begin{itemize}
-    \item implementacja populacji mrówek,
-    \item probabilistyczny wybór kolejnego węzła,
-    \item wykorzystanie feromonu,
-    \item wykorzystanie heurystyki kosztu,
-    \item parowanie feromonu,
-    \item odkładanie feromonu na dobrych trasach,
-    \item zapisywanie historii kolejnych iteracji.
-\end{itemize}
+Doświadczenia Deneubourga i współpracowników \cite{deneubourg1990} oraz Gossa i współpracowników \cite{goss1989}
+pokazały, że kolonia mrówki argentyńskiej wybiera krótszą z dwóch gałęzi mostu dzięki samemu feromonowi.
+Dorigo, Maniezzo i Colorni przenieśli ten mechanizm do optymalizacji kombinatorycznej jako Ant System
+\cite{dorigo1996}, testowany głównie na problemie komiwojażera. Kolejne warianty poprawiały równowagę między
+eksploracją i eksploatacją: Ant Colony System wprowadził regułę pseudolosowo-proporcjonalną i lokalną aktualizację
+feromonu \cite{dorigo1997}, a MAX--MIN Ant System ograniczenia wartości feromonu chroniące przed stagnacją
+\cite{stutzle2000}. Ogólne ujęcie ACO jako metaheurystyki opisują monografia \cite{dorigo2004} i przeglądy
+\cite{dorigo2006, dorigo2019}, a szersze tło inteligencji rojowej książka \cite{bonabeau1999}.
 
-\subsection{Etap 3 -- symulacja awarii}
+Nasza implementacja odpowiada najprostszemu Ant System: odkładanie przez wszystkie mrówki, które doszły do celu,
+bez feromonu elitarnego i bez ograniczeń wartości. Wybraliśmy ten wariant świadomie, bo jest najbliższy opisowi
+z wykładu i daje czytelną bazę do badania parametrów. Konsekwencją jest podatność na przedwczesną zbieżność, którą
+rzeczywiście obserwujemy przy parametrach bazowych (podrozdział~\ref{sec:wyniki-strojenie}).
 
-\begin{itemize}
-    \item awaria pojedynczej krawędzi,
-    \item awaria pojedynczego węzła,
-    \item ponowne wyznaczanie trasy przez Dijkstrę,
-    \item rerouting ACO,
-    \item zachowanie informacji feromonowej po zmianie topologii.
-\end{itemize}
+\subsection{Algorytmy mrówkowe w routingu}
 
-\subsection{Etap 4 -- eksperymenty}
+\textbf{ABC} (\textit{Ant-Based Control}) Schoonderwoerda i współpracowników \cite{schoonderwoerd1997} był jednym
+z pierwszych zastosowań: mrówki przemieszczały się po sieci telefonicznej i aktualizowały tablice routingu,
+równoważąc obciążenie.
 
-\begin{itemize}
-    \item ACO przed i po awarii,
-    \item porównanie ACO i Dijkstry,
-    \item porównanie ACO warm i cold,
-    \item badanie wpływu parametrów,
-    \item analiza zachowania algorytmu dla kilku topologii.
-\end{itemize}
+\textbf{AntNet} \cite{antnet} to rozproszony algorytm routingu dla sieci z przełączaniem pakietów. Każdy router
+okresowo wysyła mrówki \textit{forward} do losowych celów; mrówki zapisują czasy przejścia, a mrówki
+\textit{backward} wracają tą samą drogą i aktualizują probabilistyczne tablice routingu oraz lokalne modele
+ruchu w odwiedzonych węzłach. Feromon jest więc przechowywany lokalnie w routerach, koszt to rzeczywiście zmierzone
+opóźnienie przy bieżącym obciążeniu, a algorytm działa w sposób ciągły. Autorzy pokazali w symulacji przewagę
+AntNet nad ówczesnymi algorytmami, takimi jak OSPF, w warunkach zmiennego ruchu.
 
-\subsection{Etap 5 -- analiza i wizualizacja}
+\textbf{AntHocNet} \cite{anthocnet} przenosi te idee do sieci mobilnych \textit{ad hoc}: łączy reaktywne
+wyszukiwanie trasy przy rozpoczęciu sesji z proaktywnym utrzymywaniem i ulepszaniem tras oraz lokalną naprawą
+po zerwaniu łącza. Przeglądy \cite{zhang2017, umlauft2022} pokazują, że w sieciach bezprzewodowych, gdzie topologia
+zmienia się bez przerwy, a centralna wiedza jest niedostępna, rodzina algorytmów mrówkowych jest wciąż rozwijana.
+Aguilar i Labrador \cite{aguilar2005} opisali rozproszony algorytm routingu odporny na awarie oparty na
+kombinatorycznych systemach mrówkowych.
 
-\begin{itemize}
-    \item analiza wyników eksperymentów,
-    \item przygotowanie wykresów,
-    \item wizualizacja tras przed i po awarii,
-    \item interpretacja wpływu parametrów,
-    \item przygotowanie wniosków.
-\end{itemize}
+\subsection{Umiejscowienie naszego projektu}
 
-\subsection{Planowane dalsze rozszerzenia}
-
-Po zakończeniu głównej części eksperymentalnej przewidziane są dwa
-dodatkowe etapy.
-
-\textbf{Etap 6 -- obsługa ślepych gałęzi i backtracking}
-
-Obecnie mrówka nie wraca do wcześniej odwiedzonych węzłów. Jeżeli trafi
-do miejsca, z którego nie może kontynuować drogi, dana próba kończy się
-niepowodzeniem.
-
-Planowane jest porównanie:
-
-\begin{itemize}
-    \item podstawowego ACO bez backtrackingu,
-    \item ACO z ponownym rozpoczęciem próby,
-    \item ACO z backtrackingiem.
-\end{itemize}
-
-Pozwoli to sprawdzić, czy ograniczenie konstrukcji pojedynczej trasy jest
-jedną z głównych przyczyn sytuacji, w których ACO nie znajduje istniejącej
-ścieżki.
-
-\textbf{Etap 7 -- kilka kolejnych awarii}
-
-Planowane jest rozszerzenie scenariusza:
-
-\[
-\text{sieć}
-\rightarrow
-\text{awaria 1}
-\rightarrow
-\text{adaptacja}
-\rightarrow
-\text{awaria 2}
-\rightarrow
-\text{adaptacja}
-\rightarrow
-\text{awaria 3}.
-\]
-
-Dodatkowo możliwe będzie porównanie:
-
-\begin{itemize}
-    \item pełnego zachowania feromonów,
-    \item całkowitego resetu,
-    \item częściowego osłabienia dotychczasowego feromonu.
-\end{itemize}
-
-% -------------------------------------------------
-\section{Podział pracy w zespole}
-% -------------------------------------------------
-
-Zakresy zostały rozszerzone tak, aby każda osoba odpowiadała nie tylko
-za implementację, ale również za analizę i dokumentację swojej części.
-
-\subsection{Osoba 1 -- stack technologiczny, dane i model sieci}
-
-Zakres:
-
-\begin{itemize}
-    \item wybór technologii,
-    \item analiza możliwości Python, NetworkX, Pandas i pozostałych bibliotek,
-    \item pobranie danych z Internet Topology Zoo,
-    \item analiza dostępnych topologii,
-    \item wybór grafów do eksperymentów,
-    \item przygotowanie grafów ważonych,
-    \item obsługa brakujących współrzędnych,
-    \item ujednolicenie formatu danych,
-    \item przygotowanie wspólnego wejścia dla Dijkstry i ACO,
-    \item opis danych i modelu sieci w dokumentacji.
-\end{itemize}
-
-\subsection{Osoba 2 -- algorytm Dijkstry}
-
-Zakres:
-
-\begin{itemize}
-    \item implementacja Dijkstry,
-    \item wyznaczanie najkrótszej ścieżki,
-    \item obliczanie kosztu rozwiązania,
-    \item pomiar czasu wykonania,
-    \item ponowne wyznaczanie trasy po awarii,
-    \item przygotowanie eksperymentu referencyjnego,
-    \item analiza wpływu awarii na rozwiązanie optymalne,
-    \item opis złożoności obliczeniowej algorytmu,
-    \item dostarczenie wartości referencyjnych do oceny ACO.
-\end{itemize}
-
-\subsection{Osoba 3 -- algorytm ACO}
-
-Zakres:
-
-\begin{itemize}
-    \item implementacja podstawowego Ant System,
-    \item mechanizm konstrukcji trasy,
-    \item implementacja heurystyki,
-    \item implementacja feromonów,
-    \item parowanie i odkładanie feromonu,
-    \item obsługa parametrów $\alpha$, $\beta$, $\rho$ i $Q$,
-    \item obsługa liczby mrówek i liczby iteracji,
-    \item zapis historii iteracji,
-    \item analiza zachowania ACO w sieci statycznej,
-    \item przygotowanie części teoretycznej dotyczącej ACO.
-\end{itemize}
-
-\subsection{Osoba 4 -- symulator awarii i eksperymenty adaptacji}
-
-Zakres:
-
-\begin{itemize}
-    \item integracja ACO i Dijkstry,
-    \item symulowanie awarii krawędzi,
-    \item symulowanie awarii węzłów,
-    \item rerouting ACO z zachowaniem feromonów,
-    \item przygotowanie scenariuszy eksperymentalnych,
-    \item implementacja wspólnych metryk,
-    \item eksperyment warm vs cold,
-    \item eksperyment wpływu parametrów ACO,
-    \item zapewnienie identycznych scenariuszy dla porównywanych konfiguracji,
-    \item testy integracyjne,
-    \item kontrola poprawności wyników,
-    \item przygotowanie danych wynikowych do dalszej wizualizacji.
-\end{itemize}
-
-\subsection{Osoba 5 -- eksperymenty, analiza i wizualizacja}
-
-Zakres:
-
-\begin{itemize}
-    \item analiza wyników Dijkstry i ACO,
-    \item porównanie kosztów tras,
-    \item porównanie czasu obliczeń,
-    \item analiza reakcji na awarię,
-    \item analiza wyników warm vs cold,
-    \item analiza eksperymentu parametrów,
-    \item przygotowanie wykresów,
-    \item wizualizacja tras przed i po awarii,
-    \item wybór reprezentatywnych scenariuszy,
-    \item przygotowanie pierwszych i końcowych wniosków,
-    \item przygotowanie części wynikowej prezentacji.
-\end{itemize}
-
-% -------------------------------------------------
-\section{Dane wejściowe}
-% -------------------------------------------------
-
-\subsection{Internet Topology Zoo}
-
-Dane pochodzą z Internet Topology Zoo. Jest to zbiór rzeczywistych
-topologii sieciowych zapisanych m.in. w formacie GraphML.
-
-W projekcie przeanalizowano 276 plików GraphML.
-
-Do dalszych eksperymentów wybrano trzy topologie:
+Nasz projekt \textbf{nie jest} protokołem routingu w stylu AntNet ani AntHocNet. Różnice są zasadnicze:
 
 \begin{table}[H]
-\centering
-\begin{tabular}{lrr}
+\centering\small
+\begin{tabularx}{\textwidth}{p{3.2cm}XX}
 \toprule
-\textbf{Topologia} & \textbf{Liczba węzłów} & \textbf{Rola w eksperymencie} \\
+& \textbf{Nasz projekt} & \textbf{AntNet / AntHocNet} \\
 \midrule
-Ans & 18 & mała sieć \\
-Geant2010 & 37 & średnia sieć \\
-Deltacom & 113 & większa sieć \\
-\bottomrule
-\end{tabular}
-\caption{Topologie wykorzystywane w głównych eksperymentach.}
-\end{table}
-
-Wybrane topologie pozwalają badać działanie algorytmów dla grafów
-o różnej wielkości i strukturze.
-
-\subsection{Przetwarzanie danych}
-
-Podczas przygotowania grafu wykonywane są następujące operacje:
-
-\begin{itemize}
-    \item wczytanie GraphML,
-    \item usunięcie pętli własnych,
-    \item uproszczenie równoległych krawędzi,
-    \item odczyt współrzędnych geograficznych,
-    \item uzupełnienie brakujących współrzędnych na podstawie średnich
-          współrzędnych sąsiednich węzłów,
-    \item odrzucenie topologii niespójnych oraz topologii z udziałem
-          brakujących współrzędnych większym niż przyjęty próg 11\%,
-    \item obliczenie długości połączeń,
-    \item obliczenie kosztu krawędzi,
-    \item utworzenie grafu NetworkX.
-\end{itemize}
-
-\subsection{Koszt krawędzi}
-
-Koszt krawędzi jest wyznaczany na podstawie długości geograficznej
-połączenia i jest interpretowany jako przybliżone opóźnienie wyrażone
-w milisekundach.
-
-Stosowany jest model:
-
-\[
-c_{ij} =
-\frac{1.4 \cdot d_{ij}}{200}
-+ 0.5,
-\]
-
-gdzie:
-
-\begin{itemize}
-    \item $d_{ij}$ -- odległość pomiędzy węzłami w kilometrach,
-    \item współczynnik $1.4$ przybliża wydłużenie rzeczywistego przebiegu
-          łącza względem odległości w linii prostej,
-    \item $200$ odpowiada przyjętej efektywnej prędkości propagacji,
-    \item $0.5$ ms jest stałym narzutem przypisanym do połączenia.
-\end{itemize}
-
-Nie jest to rzeczywisty pomiar opóźnienia w działającej sieci,
-lecz jednakowa dla wszystkich algorytmów funkcja kosztu.
-
-% -------------------------------------------------
-\section{Stack technologiczny}
-% -------------------------------------------------
-
-\begin{table}[H]
-\centering
-\begin{tabularx}{\textwidth}{p{3cm}X}
-\toprule
-\textbf{Narzędzie} & \textbf{Zastosowanie} \\
-\midrule
-Python &
-Implementacja algorytmów, symulatora, eksperymentów, testów oraz
-przetwarzania danych. \\
-\addlinespace
-
-NetworkX &
-Reprezentacja topologii sieci w postaci grafów oraz wykonywanie operacji
-związanych ze zmianą topologii. \\
-\addlinespace
-
-Pandas &
-Tworzenie tabel wynikowych, agregacja wyników eksperymentów i zapis do CSV. \\
-\addlinespace
-
-Matplotlib &
-Biblioteka przewidziana do przygotowania końcowych wykresów i wizualizacji.
-Na obecnym etapie część wizualizacyjna nie została jeszcze zaimplementowana. \\
-\addlinespace
-
-pytest &
-Automatyczne testowanie algorytmów, symulatora i funkcji pomocniczych. \\
-\addlinespace
-
-Ruff &
-Narzędzie wykorzystywane lokalnie podczas kontroli jakości kodu.
-Nie stanowi obecnie osobno skonfigurowanego elementu procesu uruchamiania projektu. \\
-\addlinespace
-
-Git / GitHub &
-Kontrola wersji, praca zespołowa i przechowywanie kodu projektu. \\
-\addlinespace
-
-GraphML &
-Format danych źródłowych topologii Internet Topology Zoo. \\
+Wiedza o sieci & cały graf w jednym procesie (scentralizowana symulacja) & każdy węzeł zna tylko sąsiadów \\
+Feromon & jeden słownik dla całego grafu & tablice w poszczególnych routerach \\
+Koszt łącza & stały, wyznaczony z geografii & mierzony na bieżąco, zależny od ruchu \\
+Cel & jedna trasa źródło--cel w ograniczonym budżecie & ciągłe sterowanie ruchem wielu przepływów \\
+Awaria & dyskretne usunięcie łącza lub węzła z grafu & wykrywana lokalnie, naprawa w trakcie pracy \\
+Punkt odniesienia & optimum Dijkstry na tym samym grafie & inne protokoły w symulatorze sieci \\
 \bottomrule
 \end{tabularx}
-\caption{Technologie wykorzystywane i planowane w projekcie.}
+\caption{Nasza implementacja na tle rozproszonych protokołów mrówkowych.}
 \end{table}
 
-Projekt nie wymaga specjalistycznego sprzętu ani GPU. Wszystkie
-eksperymenty mogą być wykonywane na standardowym komputerze osobistym.
-Najważniejszym zasobem jest czas procesora, ponieważ ACO wymaga wielu
-kolejnych konstrukcji tras.
+Badamy więc samą metaheurystykę ACO jako sposób szukania najkrótszej ścieżki w statycznym grafie przed i po zmianie
+topologii. Wnioski nie przenoszą się wprost na rozproszone protokoły, w których główną zaletą ACO jest właśnie to,
+że nie wymaga globalnej wiedzy (rozdział~\ref{sec:dyskusja}).
 
-% -------------------------------------------------
-\section{Algorytm Dijkstry}
-% -------------------------------------------------
+% =====================================================================
+\section{Podstawy teoretyczne}
+% =====================================================================
 
-Dijkstra jest w projekcie rozwiązaniem referencyjnym.
+\subsection{Problem}
 
-Dla grafu o nieujemnych wagach algorytm wyznacza najkrótszą ścieżkę
-pomiędzy wierzchołkiem źródłowym i docelowym.
+Dany jest nieskierowany graf $G=(V,E)$ z nieujemnymi wagami $c_{ij}$, źródło $s$ i cel $t$. Szukamy ścieżki prostej
+$P=(s=v_0,\dots,v_k=t)$ o minimalnym koszcie $C(P)=\sum_{i=0}^{k-1} c_{v_i v_{i+1}}$. Po awarii z grafu znika
+łącze $e$ (graf $G-e$) albo węzeł $v$ razem z jego łączami ($G-v$). Liczbę łączy trasy nazywamy liczbą skoków.
 
-W projekcie zwracane są:
+\subsection{Algorytm Dijkstry}
+
+Algorytm Dijkstry \cite{dijkstra1959} utrzymuje tymczasowe odległości $d(v)$ i zbiór węzłów z odległością już
+ostateczną. W każdym kroku zdejmuje z kolejki priorytetowej węzeł o najmniejszej tymczasowej odległości, zatwierdza
+ją i relaksuje łącza do sąsiadów. Dla nieujemnych wag odległość zdejmowanego węzła jest optymalna, więc po zdjęciu
+$t$ można zakończyć. Nasza implementacja (\texttt{src/algorithms/dijkstra/dijkstra.py}) używa kopca binarnego
+\texttt{heapq} z ,,leniwym usuwaniem'' (zamiast zmniejszania klucza do kopca trafia nowy wpis, a nieaktualne wpisy
+są pomijane przy zdejmowaniu) i licznika wstawień rozstrzygającego remisy.
+
+\begin{algorithm}[H]
+\caption{Dijkstra z wczesnym zakończeniem (jak w kodzie projektu)}
+\begin{algorithmic}[1]
+\Require graf $G$, źródło $s$, cel $t$
+\Ensure trasa optymalna i jej koszt albo brak trasy
+\State $d(s)\gets 0$; \ kopiec $H\gets\{(0,s)\}$; \ $S\gets\emptyset$
+\While{$H\neq\emptyset$}
+    \State $(d_u,u)\gets$ zdejmij minimum z $H$
+    \If{$u\in S$} \textbf{continue} \Comment{nieaktualny wpis}\EndIf
+    \State $S\gets S\cup\{u\}$
+    \If{$u=t$} \textbf{break} \EndIf
+    \For{każdy sąsiad $v\notin S$ węzła $u$}
+        \If{$d_u+c_{uv}<d(v)$}
+            \State $d(v)\gets d_u+c_{uv}$; \ $\mathit{prev}(v)\gets u$; \ wstaw $(d(v),v)$ do $H$
+        \EndIf
+    \EndFor
+\EndWhile
+\State \textbf{if} $t\notin S$ \textbf{then return} brak trasy
+\State odtwórz trasę po $\mathit{prev}$ od $t$ do $s$ i zwróć ją z kosztem $d(t)$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Algorytm mrówkowy (Ant System)}
+
+\paragraph{Feromon początkowy.} Każde łącze dostaje feromon odwrotnie proporcjonalny do wagi i liczby łączy:
+\[
+    \tau_{ij}^{(0)}=\frac{1}{c_{ij}\,|E|}.
+\]
+Feromon jest symetryczny: przechowujemy go dla obu kierunków łącza i oba wpisy zmieniamy razem.
+
+\paragraph{Wybór następnego węzła.} Mrówka w węźle $i$ wybiera nieodwiedzonego sąsiada $j\in N_i$ z prawdopodobieństwem
+\[
+    P_{ij}=\frac{\tau_{ij}^{\alpha}\,\eta_{ij}^{\beta}}{\sum_{k\in N_i}\tau_{ik}^{\alpha}\,\eta_{ik}^{\beta}},
+    \qquad \eta_{ij}=\frac{1}{\max(c_{ij},10^{-5})}.
+\]
+Parametr $\alpha$ określa wagę feromonu (pamięci kolonii), a $\beta$ wagę heurystyki (lokalnej atrakcyjności
+taniego łącza). Przy $\alpha=0$ feromon nie wpływa na decyzje i ACO staje się losowym przeszukiwaniem sterowanym
+samą heurystyką; tę wersję używamy jako kontrolę ,,bez feromonu''. Mrówka nie wraca do odwiedzonych węzłów; jeśli
+wszyscy sąsiedzi są odwiedzeni, próba kończy się bez trasy (brak cofania, \textit{backtrackingu}).
+
+\paragraph{Parowanie i odkładanie.} Po każdej iteracji feromon na wszystkich łączach paruje,
+\[
+    \tau_{ij}\gets(1-\rho)\,\tau_{ij},
+\]
+a następnie każda mrówka $k$, która doszła do celu trasą $P_k$ o koszcie $L_k$, odkłada na każdym jej łączu
+\[
+    \Delta\tau_{ij}^{k}=\frac{Q}{L_k}.
+\]
+Parametr $\rho$ decyduje o tempie zapominania, a $Q$ o skali odkładania względem feromonu początkowego. Ponieważ
+$\tau^{(0)}$ jest rzędu $1/(c\,|E|)$, przy dużym $Q$ (np.\ $Q=100$) jedna trasa odkłada feromon wiele rzędów
+wielkości większy niż początkowy i kolonia praktycznie od razu ,,zamyka się'' na pierwszej znalezionej trasie.
+Przy $Q=0{,}01$ odkładanie jest porównywalne z feromonem początkowym i kolonia dłużej eksploruje.
+
+\begin{algorithm}[H]
+\caption{ACO (\texttt{AntColonyRouteFinder.find\_route})}
+\begin{algorithmic}[1]
+\Require graf $G$, $s$, $t$, liczba mrówek $M$, liczba iteracji $I$, parametry $\alpha,\beta,\rho,Q$, seed
+\Ensure najlepsza znaleziona trasa (albo brak) i historia iteracji
+\State najlepsza $\gets$ brak
+\For{$it=1,\dots,I$}
+    \State $\mathcal{P}\gets\emptyset$
+    \For{$m=1,\dots,M$}
+        \State $P\gets$ \Call{SkonstruujTrasę}{$s,t$} \Comment{losowy spacer bez powrotów, reguła $P_{ij}$}
+        \If{$P$ kończy się w $t$}
+            \State $\mathcal{P}\gets\mathcal{P}\cup\{P\}$; \ zaktualizuj najlepszą trasę
+        \EndIf
+    \EndFor
+    \State $\tau_{ij}\gets(1-\rho)\tau_{ij}$ dla wszystkich łączy
+    \For{$P\in\mathcal{P}$} \State dodaj $Q/C(P)$ do feromonu każdego łącza $P$ \EndFor
+    \State zapisz w historii najlepszą trasę, jej koszt i czas od startu
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Rerouting po awarii.} Metoda \texttt{reroute} podmienia graf na graf po awarii, usuwa feromon łączy,
+których już nie ma, i uruchamia \texttt{find\_route} z budżetem po awarii. Feromon pozostałych łączy zostaje
+(wariant \textit{warm}). W wariancie \textit{cold} tworzymy nową kolonię na grafie po awarii, z feromonem
+początkowym. Najlepsza trasa nie jest przenoszona między fazami: każda faza zaczyna bez trasy, a warm dziedziczy
+wyłącznie feromon.
+
+\subsection{Pojęcia związane z ACO}
 
 \begin{itemize}
-    \item znaleziona ścieżka,
-    \item jej koszt,
-    \item czas obliczeń.
+    \item \textbf{Eksploracja i eksploatacja}: małe $\alpha$ i małe $Q$ (słabszy wpływ feromonu) sprzyjają
+          eksploracji, duże eksploatacji znanych tras. Duże $\beta$ zawęża wybór do lokalnie tanich łączy.
+    \item \textbf{Przedwczesna zbieżność i stagnacja}: kolonia utrwala pierwszą znalezioną, często złą trasę
+          i przestaje szukać innych. W naszych danych widać to jako ,,końcowa trasa w iteracji 1'' przy niskiej
+          jakości (parametry bazowe).
+    \item \textbf{Adaptacja}: zdolność do znalezienia dobrej trasy po zmianie środowiska. Zachowany feromon może
+          ją przyspieszać (dobra informacja o reszcie sieci) albo utrudniać (silny ślad prowadzi w miejsce awarii).
 \end{itemize}
 
-Po awarii krawędzi lub węzła Dijkstra jest uruchamiany ponownie na grafie
-odpowiadającym nowej topologii.
+% =====================================================================
+\section{Dane: Internet Topology Zoo}
+% =====================================================================
 
-Wynik Dijkstry stanowi wartość optymalną:
+\subsection{Źródło i wybór topologii}
 
-\[
-C_{\mathrm{opt}},
-\]
+Internet Topology Zoo \cite{zoo} to zbiór kilkuset topologii sieci operatorów zapisanych w formacie GraphML,
+z nazwami i współrzędnymi geograficznymi węzłów. Skrypt \texttt{src/structures\_and\_data/survey.py} przejrzał
+276 plików i dopuścił do głównych eksperymentów tylko sieci spójne, bez węzłów typu \textit{hyperedge} i z co
+najwyżej 11\% węzłów bez współrzędnych. Z każdego przedziału rozmiaru wybraliśmy jedną sieć: \textbf{Ans}
+(18 węzłów), \textbf{Geant2010} (37) i \textbf{Deltacom} (113).
 
-do której porównywany jest koszt rozwiązania ACO.
+Do testu skalowalności dodaliśmy \textbf{Cogentco} (197 węzłów) i \textbf{Kdl} (754). Każda sieć Zoo większa niż
+113 węzłów ma węzły typu \textit{hyperedge}, które w zbiorze oznaczają wspólne medium (np.\ szynę łączącą kilka
+lokalizacji) i nie mają współrzędnych. Z tego powodu traktujemy obie sieci jako osobne rozszerzenie, a nie
+kolejne topologie głównego eksperymentu.
 
-% -------------------------------------------------
-\section{Algorytm ACO -- część teoretyczna}
-% -------------------------------------------------
+\subsection{Przetwarzanie}
 
-\subsection{Ogólna idea}
-
-Ant Colony Optimization jest metaheurystyką inspirowaną zachowaniem
-kolonii mrówek.
-
-Mrówki podczas poszukiwania pożywienia pozostawiają ślad feromonowy.
-Trasy częściej wykorzystywane mogą otrzymywać więcej feromonu, dzięki
-czemu kolejne osobniki chętniej z nich korzystają.
-
-Jednocześnie feromon z czasem paruje. Dzięki temu stare informacje
-stopniowo tracą znaczenie.
-
-\subsection{Wybór kolejnego węzła}
-
-Prawdopodobieństwo wyboru krawędzi $(i,j)$ może być zapisane jako:
-
-\[
-P_{ij}
-=
-\frac{
-\tau_{ij}^{\alpha}
-\eta_{ij}^{\beta}
-}{
-\sum\limits_{k \in N_i}
-\tau_{ik}^{\alpha}
-\eta_{ik}^{\beta}
-},
-\]
-
-gdzie:
-
-\begin{itemize}
-    \item $\tau_{ij}$ -- ilość feromonu na krawędzi,
-    \item $\eta_{ij}$ -- wartość heurystyczna,
-    \item $\alpha$ -- znaczenie feromonu,
-    \item $\beta$ -- znaczenie heurystyki,
-    \item $N_i$ -- dostępni sąsiedzi węzła $i$.
-\end{itemize}
-
-W projekcie heurystyka jest związana z kosztem krawędzi:
-
-\[
-\eta_{ij} = \frac{1}{c_{ij}}.
-\]
-
-Krawędzie o niższym koszcie są więc bardziej atrakcyjne.
-
-\subsection{Parowanie feromonu}
-
-Po każdej iteracji feromon jest osłabiany:
-
-\[
-\tau_{ij}
-\leftarrow
-(1-\rho)\tau_{ij},
-\]
-
-gdzie $\rho$ jest współczynnikiem parowania.
-
-\subsection{Odkładanie feromonu}
-
-Mrówki, które znalazły poprawną trasę, odkładają feromon zależny od
-jakości rozwiązania.
-
-Przykładowo:
-
-\[
-\Delta \tau
-=
-\frac{Q}{L},
-\]
-
-gdzie:
-
-\begin{itemize}
-    \item $Q$ -- stała określająca skalę aktualizacji,
-    \item $L$ -- koszt znalezionej trasy.
-\end{itemize}
-
-Lepsze, czyli tańsze trasy otrzymują większe wzmocnienie.
-
-% -------------------------------------------------
-\section{Implementacja ACO w projekcie}
-% -------------------------------------------------
-
-Zaimplementowany wariant odpowiada klasycznemu podejściu Ant System.
-
-Każda mrówka:
-
+Funkcja \texttt{load\_topology} (\texttt{src/structures\_and\_data/topology.py}) wykonuje kolejno:
 \begin{enumerate}
-    \item rozpoczyna w węźle źródłowym,
-    \item wybiera kolejnych sąsiadów probabilistycznie,
-    \item uwzględnia feromon oraz koszt połączenia,
-    \item nie odwiedza ponownie węzłów znajdujących się już na jej trasie,
-    \item kończy próbę po osiągnięciu celu lub po znalezieniu się w ślepej gałęzi.
+    \item wczytanie pliku przez \texttt{networkx.read\_graphml} (w Zoo zwykle \texttt{MultiGraph});
+    \item usunięcie pętli i scalenie łączy równoległych do jednego łącza grafu prostego \texttt{nx.Graph};
+    \item odczyt szerokości i długości geograficznej;
+    \item uzupełnienie brakujących współrzędnych średnią sąsiadów, w rundach, tak aby wynik nie zależał od
+          kolejności węzłów (węzły takie są oznaczone \texttt{imputed=True});
+    \item sprawdzenie spójności i udziału brakujących współrzędnych;
+    \item wyznaczenie długości łącza wzorem haversine i kosztu łącza.
 \end{enumerate}
+Węzły typu \textit{hyperedge} loader traktuje jak zwykłe routery. Nie zmienialiśmy tego, żeby nie zmieniać danych
+głównych eksperymentów; skutki opisujemy przy wynikach skalowalności.
 
-Po zakończeniu iteracji aktualizowany jest feromon.
+\subsection{Model kosztu łącza}
 
-Program zapisuje również historię kolejnych iteracji, dzięki czemu można
-sprawdzić:
-
-\begin{itemize}
-    \item kiedy została znaleziona pierwsza dobra trasa,
-    \item jak zmienia się najlepszy koszt,
-    \item czy algorytm poprawia rozwiązanie w kolejnych iteracjach.
-\end{itemize}
-
-% -------------------------------------------------
-\section{Symulacja awarii}
-% -------------------------------------------------
-
-Obsługiwane są dwa rodzaje awarii:
-
-\begin{enumerate}
-    \item usunięcie połączenia,
-    \item usunięcie węzła.
-\end{enumerate}
-
-Oryginalny graf nie jest trwale modyfikowany. Tworzony jest widok grafu,
-w którym uszkodzony element jest niewidoczny dla algorytmów.
-
-Pozwala to:
-
-\begin{itemize}
-    \item zachować ten sam graf bazowy,
-    \item wykonywać wiele scenariuszy,
-    \item stosować identyczną awarię dla ACO i Dijkstry.
-\end{itemize}
-
-\subsection{ACO po awarii}
-
-W przypadku ACO nie jest tworzona całkowicie nowa kolonia.
-
-Algorytm zachowuje informację feromonową z wcześniejszego działania,
-natomiast feromony odpowiadające nieistniejącym już krawędziom są
-usuwane.
-
-Pozwala to badać, czy wcześniejsza wiedza pomaga podczas adaptacji.
-
-\subsection{Wybór elementu awarii}
-
-Sposób wyboru uszkodzonego elementu zależy od rodzaju eksperymentu.
-
-W podstawowym symulatorze awaria jest wybierana z trasy wyznaczonej
-przez Dijkstrę.
-
-W eksperymencie warm vs cold element awarii jest wybierany z trasy
-ACO sprzed awarii. Dzięki temu badana awaria rzeczywiście zmusza
-algorytm ACO do ponownego poszukiwania rozwiązania.
-
-W eksperymencie parametrów element awarii jest natomiast wybierany
-z trasy Dijkstry przed uruchomieniem poszczególnych konfiguracji ACO.
-Dzięki temu wszystkie konfiguracje rozwiązują dokładnie ten sam
-problem i można je uczciwie porównywać.
-
-\subsection{Zachowanie działającej trasy}
-
-W podstawowym symulatorze, jeżeli trasa ACO znaleziona przed awarią
-nie zawiera uszkodzonego elementu i po zmianie topologii nadal jest
-poprawna, może zostać zachowana zamiast zastępowania jej gorszym
-wynikiem ponownego wyszukiwania.
-
-Informacja ta jest zapisywana w polu \texttt{route\_survived}.
-
-W eksperymentach badawczych warm vs cold oraz eksperymencie parametrów
-nie stosuje się tego mechanizmu. Celem tych eksperymentów jest ocena
-samego procesu ponownego wyszukiwania i adaptacji ACO.
-
-% -------------------------------------------------
-\section{Eksperyment warm vs cold}
-% -------------------------------------------------
-
-W projekcie przygotowano osobny eksperyment dotyczący wpływu pamięci
-feromonowej.
-
-Porównywane są dwa warianty:
-
-\begin{itemize}
-    \item \textbf{warm} -- ACO zachowuje feromony sprzed awarii,
-    \item \textbf{cold} -- po awarii tworzony jest nowy algorytm z początkowym stanem feromonów.
-\end{itemize}
-
-W obu przypadkach:
-
-\begin{itemize}
-    \item wykorzystywany jest ten sam graf po awarii,
-    \item źródło i cel są identyczne,
-    \item parametry ACO są identyczne,
-    \item stosowany jest ten sam seed generatora losowego,
-    \item budżet liczby mrówek i iteracji jest taki sam.
-\end{itemize}
-
-Dzięki temu główną różnicą pomiędzy wariantami jest stan feromonu.
-
-% -------------------------------------------------
-\section{Eksperyment parametrów ACO}
-% -------------------------------------------------
-
-Celem eksperymentu jest zbadanie wpływu wybranych parametrów ACO
-na skuteczność znajdowania tras, ich jakość oraz adaptację po awarii.
-
-Stosowana jest metoda \textit{one factor at a time}. Oznacza to,
-że względem konfiguracji bazowej zmieniany jest zawsze jeden parametr.
-
-Konfiguracja bazowa:
-
+Koszt łącza to przybliżone jednokierunkowe opóźnienie w milisekundach:
 \[
-\alpha = 1,\qquad
-\beta = 2,\qquad
-\rho = 0.1,\qquad
-Q = 100.
+    c_{ij}=\frac{1{,}4\cdot d_{ij}}{200}+0{,}5,
 \]
+gdzie $d_{ij}$ to odległość w linii prostej w kilometrach, $1{,}4$ przybliża wydłużenie trasy światłowodu względem
+linii prostej, $200$~km/ms to prędkość światła w światłowodzie, a $0{,}5$~ms to stały narzut na skok
+(przetwarzanie w routerze). Nie jest to pomiar rzeczywistej sieci, tylko jednakowa dla obu algorytmów funkcja
+kosztu. Dzięki stałemu narzutowi każda trasa z większą liczbą skoków jest droższa, co ma znaczenie w sieciach
+o krótkich łączach (Kdl), gdzie narzut dominuje i wagi są prawie jednakowe.
 
-Badane wartości:
+\subsection{Charakterystyka sieci}
 
 \begin{table}[H]
-\centering
-\begin{tabular}{lll}
+\centering\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrrrrrr}
 \toprule
-\textbf{Parametr} & \textbf{Wartości} & \textbf{Bazowa} \\
+\textbf{Sieć} & $|V|$ & $|E|$ & \textbf{gęst.} & \textbf{stopień śr./maks.} & \textbf{mosty} & \textbf{bez wsp.}
+ & \textbf{hyperedge} & \textbf{waga med./maks. [ms]} & \textbf{skoki opt. med./maks.} \\
 \midrule
-$\alpha$ & 0.5, 1, 2 & 1 \\
-$\beta$ & 1, 2, 4 & 2 \\
-$\rho$ & 0.05, 0.1, 0.3 & 0.1 \\
-liczba mrówek po awarii & 10, 20, 40 & 10 \\
+Ans       & 18  & 25  & 0,163 & 2,78 / 4 & 1  & 0  & 0  & 5,74 / 36,8 & 2 / 6 \\
+Geant2010 & 37  & 56  & 0,084 & 3,03 / 9 & 6  & 0  & 0  & 4,19 / 25,7 & 3 / 6 \\
+Deltacom  & 113 & 161 & 0,025 & 2,85 / 9 & 10 & 12 & 0  & 1,22 / 3,26 & 7 / 15 \\
+Cogentco  & 197 & 243 & 0,013 & 2,47 / 9 & 32 & 11 & 11 & 1,92 / 44,8 & 9,5 / 22 \\
+Kdl       & 754 & 895 & 0,003 & 2,37 / 7 & 74 & 28 & 28 & 0,80 / 1,63 & 23,5 / 44 \\
 \bottomrule
-\end{tabular}
-\caption{Parametry badanego ACO.}
+\end{tabular}}
+\caption{Sieci po przetworzeniu. Skoki optimum dotyczą 30 par walidacyjnych. ,,Mosty'' to łącza, których awaria
+rozspójnia sieć.}
+\label{tab:topologie}
 \end{table}
 
-Łącznie badanych jest 9 unikalnych konfiguracji:
-jedna konfiguracja bazowa oraz osiem konfiguracji różniących się
-od niej dokładnie jednym parametrem.
+Z punktu widzenia ACO ważne są trzy cechy. Po pierwsze, długość trasy optymalnej: im więcej skoków, tym więcej
+losowych decyzji musi trafić mrówka. Po drugie, liczba liści i mostów: sieci rzadkie mają wiele ślepych odnóg,
+w których mrówka bez cofania kończy próbę bez trasy. Po trzecie, zróżnicowanie wag: w Kdl wagi mieszczą się
+w przedziale 0,5--1,6~ms, więc heurystyka $\eta=1/c$ prawie nie odróżnia sąsiadów. Liczba węzłów jest tylko
+jedną z kilku zmiennych, które rosną razem.
 
-Faza przed awarią ma dla wszystkich konfiguracji stały budżet:
+% =====================================================================
+\section{Implementacja i architektura}
+% =====================================================================
 
-\[
-20\ \text{mrówek} \times 50\ \text{iteracji}.
-\]
+\subsection{Struktura kodu}
 
-Po awarii wykonywanych jest zawsze:
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{6.2cm}X}
+\toprule
+\textbf{Moduł} & \textbf{Zadanie} \\
+\midrule
+\texttt{structures\_and\_data/topology.py} & wczytanie GraphML, graf ważony, model kosztu \\
+\texttt{src/structures\_and\_data/pairs.py} & powtarzalne losowanie par źródło--cel \\
+\texttt{src/algorithms/dijkstra/dijkstra.py} & Dijkstra i rerouting na grafie po awarii \\
+\texttt{src/algorithms/aco/aco.py} & \texttt{AntColonyRouteFinder}: \texttt{find\_route}, \texttt{reroute} \\
+\texttt{src/metrics.py}, \texttt{src/simulation.py} & wspólne miary, prosty symulator awarii \\
+\texttt{src/experiments/aco\_parameters.py} & scenariusze awarii z trasy Dijkstry, OFAT \\
+\texttt{src/experiments/aco\_tuning.py} & siatka parametrów, walidacja, pomiar czasu, części z manifestami \\
+\texttt{src/experiments/aco\_multi\_failure.py} & trzy kolejne awarie łączy \\
+\texttt{src/experiments/aco\_colony.py} & liczebność kolonii i stały budżet \\
+\texttt{src/experiments/aco\_scaling.py} & skalowalność na Cogentco i Kdl \\
+\texttt{src/experiments/analysis.py} & wykresy i raport z plików CSV \\
+\texttt{src/visualization/} & demonstrator: \texttt{frames.py} (zapis przebiegu), \texttt{official.py}
+    (zgodność z wynikami), \texttt{story.py} (opisy), \texttt{app.py} (okno pygame) \\
+\texttt{run\_experiments.py}, \texttt{run\_visualization.py} & punkty wejścia \\
+\texttt{tests/} & testy pytest \\
+\bottomrule
+\end{tabularx}
+\caption{Najważniejsze moduły.}
+\end{table}
 
-\[
-100\ \text{iteracji},
-\]
+Oba algorytmy dostają ten sam obiekt grafu i zwracają ten sam typ wyniku \texttt{RouteResult} (trasa, koszt, czas,
+historia). Dzięki temu wszystkie eksperymenty i wizualizacja korzystają z tych samych funkcji, a nie z kopii
+algorytmów.
 
-natomiast liczba mrówek może wynosić 10, 20 lub 40.
+\subsection{Symulacja awarii}
 
-Parametr $Q$ nie jest objęty eksperymentem i pozostaje stały:
+Awaria nie modyfikuje grafu bazowego. Tworzymy widok
+\texttt{nx.restricted\_view(G, węzły, łącza)}, w którym
+uszkodzone elementy są niewidoczne; ten sam widok dostają Dijkstra i ACO. Element awarii wybieramy z trasy Dijkstry
+\textbf{przed} uruchomieniem ACO (reguła \texttt{dijkstra\_fixed}), pomijając łącza i węzły, których usunięcie
+odcięłoby cel. Funkcja \texttt{build\_scenarios} zapisuje scenariusz (para, rodzaj awarii, element, optimum przed
+i po), więc każda porównywana konfiguracja ACO rozwiązuje dokładnie ten sam problem. W eksperymencie trzech awarii
+każda kolejna awaria trafia w łącze aktualnej trasy Dijkstry na grafie po poprzednich awariach.
 
-\[
-Q=100.
-\]
+W pierwszych, wstępnych eksperymentach awarię wybieraliśmy z trasy ACO. Wtedy awaria zależała od wyniku ACO,
+a różne konfiguracje rozwiązywały różne problemy, co zniekształcało porównania. Wyniki tych eksperymentów
+(\texttt{aco\_baseline}, \texttt{aco\_memory}) traktujemy jako wstępne i nie opieramy na nich wniosków.
 
-Parametry $\alpha$, $\beta$ i $\rho$ obowiązują zarówno przed,
-jak i po awarii. Oznacza to, że eksperyment ocenia wpływ całej
-konfiguracji ACO, a nie wyłącznie jej wpływ na sam rerouting.
-
-Dla liczby iteracji wykorzystywane są checkpointy:
-
-\[
-10,\quad 20,\quad 50,\quad 100.
-\]
-
-Wartości checkpointów odczytywane są z historii jednego przebiegu
-100-iteracyjnego.
-
-Pełny eksperyment objął:
-
-\[
-20\ \text{par source--target}
-\times
-10\ \text{seedów}
-\]
-
-dla każdej topologii oraz obu rodzajów awarii, z pominięciem
-scenariuszy, w których nie można wskazać elementu awarii albo po
-awarii źródło i cel zostają rozłączone.
-
-% -------------------------------------------------
-\section{Stałe scenariusze eksperymentalne}
-% -------------------------------------------------
-
-W eksperymencie parametrów wszystkie konfiguracje ACO są uruchamiane na
-dokładnie tych samych problemach.
-
-Dla każdego scenariusza ustalane są:
-
-\begin{itemize}
-    \item topologia,
-    \item źródło,
-    \item cel,
-    \item rodzaj awarii,
-    \item konkretny uszkodzony element,
-    \item koszt optymalny przed awarią,
-    \item koszt optymalny po awarii.
-\end{itemize}
-
-Awaria jest wybierana na podstawie trasy Dijkstry, zanim uruchomiona
-zostanie którakolwiek konfiguracja ACO.
-
-Zapobiega to sytuacji, w której różne wartości $\alpha$ lub $\beta$
-byłyby oceniane na innych awariach.
-
-% -------------------------------------------------
-\section{Miary jakości i metody oceny}
-% -------------------------------------------------
-
-W materiałach do zajęć wymienione zostały ogólne miary takie jak:
+\subsection{Powtarzalność i kontrola wyników}
 
 \begin{itemize}
-    \item accuracy,
-    \item precision,
-    \item recall,
-    \item F1,
-    \item ROC,
-    \item AUC.
+    \item Każda kolonia ma własny generator \texttt{random.Random(seed)}; seedy 0--9. Kolonia po awarii dostaje
+          seed $1000+\text{seed}$, ten sam w wariancie warm i cold, więc oba warianty różnią się tylko feromonem.
+    \item Pary walidacyjne są losowane innym seedem niż strojące i nie pokrywają się z nimi (także w odwrotnym
+          kierunku).
+    \item Wyniki długich eksperymentów są zapisywane w częściach (jedna topologia) z manifestem JSON zawierającym
+          ustawienia, listę par i seedów, skrót SHA-256 kodu i danych oraz skrót samego pliku CSV. Opcja
+          \texttt{--resume} pomija tylko części kompletne i zgodne z bieżącym kodem.
+    \item Po każdym eksperymencie sprawdzaliśmy kompletność (liczba przebiegów na parę, seed i scenariusz) oraz
+          zgodność z wcześniejszymi wynikami: wariant referencyjny eksperymentu liczebności kolonii (10$\times$50)
+          odtwarza wyniki walidacji strojenia, a przebieg kontrolny testu skalowalności zgadza się z pełnym
+          co do każdej trasy.
 \end{itemize}
 
-Są to jednak miary typowe dla problemów klasyfikacyjnych.
+\subsection{Pomiar czasu}
 
-Projekt nie rozwiązuje problemu klasyfikacji, dlatego zastosowanie tych
-miar nie byłoby uzasadnione.
-
-Zamiast tego wykorzystujemy miary odpowiednie dla problemu
-optymalizacyjnego i routingu.
-
-\subsection{Cost ratio}
-
-Podstawową miarą jakości jest:
-
-\[
-\mathrm{cost\_ratio}
-=
-\frac{C_{\mathrm{ACO}}}
-{C_{\mathrm{Dijkstra}}}.
-\]
-
-Interpretacja:
-
+Czas mierzymy zegarem \texttt{time.perf\_counter} (na serwerze \texttt{CLOCK\_MONOTONIC}, rozdzielczość 1~ns).
+Czas Dijkstry obejmuje pętlę algorytmu bez odtwarzania ścieżki i jest medianą z pięciu wywołań. Dla ACO
+zapisujemy czas od startu do końca każdej iteracji, co pozwala odczytać:
 \begin{itemize}
-    \item $1.0$ -- ACO znalazło rozwiązanie optymalne,
-    \item $1.1$ -- rozwiązanie jest o około 10\% droższe,
-    \item $1.5$ -- rozwiązanie jest o około 50\% droższe.
+    \item \textbf{pierwszą trasę}: koniec iteracji, w której pojawiła się pierwsza trasa;
+    \item \textbf{trasę do 5\%}: koniec iteracji, w której najlepsza trasa pierwszy raz była najwyżej 5\% droższa
+          od optimum (tę wielkość można wyznaczyć tylko dzięki znajomości optimum);
+    \item \textbf{stabilizację}: koniec iteracji, w której znaleziono trasę końcową (wiadomo to dopiero po fakcie);
+    \item \textbf{cały budżet}: czas wszystkich iteracji, czyli rzeczywisty koszt jednego uruchomienia.
 \end{itemize}
+W wariancie cold do czasu wliczamy utworzenie kolonii, a w warm usuwanie feromonu uszkodzonych łączy. Pomiary
+czasu wykonywaliśmy w jednym procesie, a eksperymenty jakościowe mogły działać równolegle, bo ich wynik nie zależy
+od czasu.
 
-\subsection{Relative cost gap}
+% =====================================================================
+\section{Narzędzia i biblioteki}
+% =====================================================================
 
-Dla czytelnej prezentacji można zastosować:
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{p{2.6cm}X}
+\toprule
+\textbf{Narzędzie} & \textbf{Do czego i jak używamy} \\
+\midrule
+Python 3.12 & język całego projektu; biblioteka standardowa: \texttt{heapq} (kopiec Dijkstry),
+    \texttt{random.Random} (osobny generator każdej kolonii), \texttt{time.perf\_counter} (pomiar czasu),
+    \texttt{concurrent.futures.ProcessPoolExecutor} (równoległe eksperymenty jakościowe), \texttt{hashlib}
+    (skróty SHA-256 w manifestach), \texttt{argparse}, \texttt{json}. \\
+\addlinespace
+NetworkX 3.7 \cite{networkx} & reprezentacja grafu (\texttt{nx.Graph}); \texttt{read\_graphml} do wczytania Zoo;
+    \texttt{restricted\_view} jako graf po awarii bez kopiowania; \texttt{is\_connected}, \texttt{bridges},
+    \texttt{has\_path} przy wyborze awarii i opisie sieci; \texttt{is\_path} do sprawdzania tras ACO;
+    \texttt{dijkstra\_path} tylko w testach, jako niezależne sprawdzenie naszej implementacji. \\
+\addlinespace
+pandas 3.1 \cite{pandas} & tabele wyników: \texttt{DataFrame}, zapis i odczyt CSV (identyfikatory węzłów jako
+    tekst), \texttt{merge} do porównań sparowanych, \texttt{groupby}/\texttt{pivot\_table} do zestawień,
+    \texttt{cut} do grupowania według liczby skoków. \\
+\addlinespace
+NumPy 2.5 & bootstrap: losowanie całych par generatorem \texttt{default\_rng}, percentyle przedziałów. \\
+\addlinespace
+Matplotlib 3.11 \cite{matplotlib} & wykresy w trybie bez okna (\texttt{Agg}): dystrybuanty, wykresy punktowe
+    z przedziałami, mapy ciepła, skale logarytmiczne. \\
+\addlinespace
+pygame-ce 2.5 & okno demonstratora; rysowanie grafu, mrówek i wykresu; zrzuty ekranu bez okna
+    (\texttt{SDL\_VIDEODRIVER=dummy}). \\
+\addlinespace
+pytest 9.2 & testy jednostkowe, integracyjne i ,,dymne'' całych eksperymentów w małej skali. \\
+\addlinespace
+Ruff & statyczna kontrola stylu i błędów (\texttt{ruff check .}). \\
+\addlinespace
+Git, GitHub & kontrola wersji i praca zespołowa; \texttt{git bundle} do przenoszenia kodu na serwer. \\
+\addlinespace
+tmux, ssh & długie obliczenia na serwerze, odporne na zerwanie połączenia. \\
+\addlinespace
+\LaTeX\ (MiKTeX) & ta dokumentacja. \\
+\bottomrule
+\end{tabularx}
+\caption{Narzędzia i ich wykorzystanie.}
+\end{table}
 
-\[
-\mathrm{gap}
-=
-(\mathrm{cost\_ratio}-1)\cdot 100\%.
-\]
+Wybraliśmy Pythona i NetworkX, bo pozwalają szybko i czytelnie zapisać algorytmy grafowe, a cały zespół je zna.
+Ceną jest wydajność: czasy bezwzględne w Pythonie są wielokrotnie większe niż w C++, ale oba algorytmy są napisane
+w tym samym języku i na tych samych strukturach danych, więc ich porównanie jest uczciwe. Algorytmów nie
+importujemy z bibliotek: Dijkstra i ACO są napisane od zera, a NetworkX służy tylko jako struktura grafu i do testów.
 
-\subsection{Found rate}
-
-\[
-\mathrm{found\_rate}
-=
-\frac{
-\text{liczba przypadków, w których ACO znalazło trasę}
-}{
-\text{liczba scenariuszy z istniejącą trasą}
-}.
-\]
-
-Miara ta jest szczególnie ważna, ponieważ ACO jest algorytmem
-stochastycznym i może nie znaleźć trasy w ograniczonym budżecie.
-
-\subsection{Optimal rate}
-
-Miara określa odsetek przebiegów, dla których koszt rozwiązania ACO
-jest równy kosztowi optymalnemu wyznaczonemu przez Dijkstrę
-z tolerancją numeryczną:
-
-\[
-\mathrm{cost\_ratio} \leq 1.000001.
-\]
-
-Nie oznacza to koniecznie identycznej sekwencji węzłów.
-W grafie może istnieć więcej niż jedna trasa o takim samym
-optymalnym koszcie.
-
-\subsection{Adaptation success}
-
-Przyjęto, że algorytm skutecznie się zaadaptował, jeżeli znalazł trasę
-o koszcie nie większym niż:
-
-\[
-1.05 \cdot C_{\mathrm{opt}}.
-\]
-
-Odpowiada to rozwiązaniu nie gorszemu niż 5\% od optimum.
-
-\subsection{Adaptation iteration}
-
-Jest to numer pierwszej iteracji po awarii, w której najlepsze
-rozwiązanie spełnia warunek:
-
-\[
-C_{\mathrm{ACO}}
-\leq
-1.05 C_{\mathrm{opt}}.
-\]
-
-Iteracje w wynikach użytkowych są numerowane od 1.
-
-\subsection{Czas działania}
-
-Dla każdego przebiegu zapisywany jest czas:
-
-\[
-\mathrm{time\_ms}.
-\]
-
-Pozwala on ocenić kompromis pomiędzy jakością rozwiązania a kosztem
-obliczeń.
-
-\subsection{Liczba skoków}
-
-Dodatkowo zapisywana jest liczba krawędzi na znalezionej trasie:
-
-\[
-\mathrm{hops} = |\mathrm{path}| - 1.
-\]
-
-% -------------------------------------------------
-\section{Metody testowania}
-% -------------------------------------------------
-
-Projekt jest testowany na kilku poziomach.
-
-\subsection{Testy jednostkowe}
-
-Sprawdzają m.in.:
-
-\begin{itemize}
-    \item poprawność modelu topologii,
-    \item algorytm Dijkstry,
-    \item algorytm ACO,
-    \item obsługę feromonów,
-    \item generowanie par źródło--cel,
-    \item podstawowe funkcje symulacji.
-\end{itemize}
-
-\subsection{Testy integracyjne}
-
-Testy integracyjne obejmują pełne scenariusze:
-
-\[
-\text{graf}
-\rightarrow
-\text{trasa}
-\rightarrow
-\text{awaria}
-\rightarrow
-\text{nowy widok grafu}
-\rightarrow
-\text{rerouting}.
-\]
-
-Sprawdzane jest między innymi:
-
-\begin{itemize}
-    \item czy trasy uzyskane po awarii nie wykorzystują uszkodzonego elementu,
-    \item czy Dijkstra poprawnie reaguje na zmianę topologii,
-    \item czy ACO może wykonać rerouting,
-    \item czy zwracane ścieżki są poprawne,
-    \item czy wspólny scenariusz może zostać wykonany dla obu algorytmów.
-\end{itemize}
-
-Aktualnie zestaw testów zawiera:
-
-\[
-\boxed{43\ \text{testy}}
-\]
-
-i wszystkie przechodzą poprawnie.
-
-\subsection{Testy powtarzalności}
-
-Ponieważ ACO wykorzystuje losowość, stosowane są jawnie określone
-wartości \textit{seed}.
-
-Pozwala to:
-
-\begin{itemize}
-    \item odtworzyć eksperyment,
-    \item porównywać konfiguracje na tych samych losowaniach,
-    \item wykrywać regresje po zmianie kodu.
-\end{itemize}
-
-\subsection{Powtarzane eksperymenty}
-
-Pojedynczy przebieg ACO nie jest traktowany jako wystarczający.
-
-Eksperymenty wykonywane są dla wielu wartości seed, a następnie
-agregowane są m.in.:
-
-\begin{itemize}
-    \item średnie,
-    \item mediany,
-    \item odsetki sukcesów,
-    \item porównania parami.
-\end{itemize}
-
-\subsection{Cross-validation}
-
-Cross-validation jest metodą przeznaczoną głównie do oceny modeli
-uczenia maszynowego uczonych na zbiorze treningowym.
-
-W projekcie nie występuje proces uczenia modelu na zbiorze treningowym,
-dlatego klasyczna cross-validation nie jest stosowana.
-
-Zamiast tego wykorzystywane są:
-
-\begin{itemize}
-    \item różne topologie,
-    \item wiele par źródło--cel,
-    \item wiele scenariuszy awarii,
-    \item wiele seedów.
-\end{itemize}
-
-\subsection{Testy statystyczne}
-
-Pełny eksperyment został już wykonany, natomiast na obecnym etapie
-analiza opiera się na statystykach opisowych oraz porównaniach parami
-na identycznych scenariuszach.
-
-Nie wykonano jeszcze formalnych testów statystycznych. W końcowej
-analizie planowane jest rozważenie testu Wilcoxona dla sparowanych
-wyników jakości trasy oraz testu McNemara dla wyników binarnych
-znaleziono / nie znaleziono trasy.
-
-Ze względu na to, że wiele seedów dotyczy tych samych scenariuszy,
-przy testowaniu należy uwzględnić zależność pomiędzy powtórzeniami,
-aby nie traktować wszystkich przebiegów jako całkowicie niezależnych
-obserwacji.
-
-% -------------------------------------------------
+% =====================================================================
 \section{Złożoność obliczeniowa}
-% -------------------------------------------------
+\label{sec:zlozonosc}
+% =====================================================================
 
-\subsection{Dijkstra}
+Oznaczenia: $V$, $E$ -- liczba węzłów i łączy, $d$ -- stopień węzła, $M$ -- mrówki na iterację,
+$I$ -- iteracje, $L$ -- liczba kroków mrówki.
 
-Dla implementacji wykorzystującej kolejkę priorytetową typowa
-złożoność wynosi:
+\paragraph{Dijkstra.} Każdy węzeł jest zatwierdzany najwyżej raz, a każde łącze relaksowane najwyżej dwa razy (raz
+z każdego końca), więc do kopca trafia co najwyżej $O(E)$ wpisów. Operacje na kopcu kosztują $O(\log E)=O(\log V)$,
+co daje czas $O((V+E)\log V)$ i pamięć $O(V+E)$ (słowniki odległości i poprzedników, kopiec). Wczesne
+zakończenie po zdjęciu celu nie zmienia oszacowania pesymistycznego, ale w praktyce Dijkstra często przegląda tylko
+część grafu: w przykładzie z audytu (Geant2010, 37 węzłów) zdjął z kopca 21 węzłów i przejrzał 64 łącza.
+Wersja z kopcem Fibonacciego miałaby $O(E+V\log V)$ \cite{fredman1987}, ale w grafach tak rzadkich jak nasze
+($E<1{,}2V$) różnica jest pomijalna.
 
+\paragraph{ACO.} Jeden krok mrówki w węźle $u$ kosztuje $O(d_u)$: lista sąsiadów, filtr odwiedzonych, obliczenie
+$\tau^\alpha\eta^\beta$ i losowanie ruletkowe. Mrówka nie wraca do odwiedzonych węzłów, więc wykonuje
+$L\le V-1$ kroków, a suma stopni odwiedzonych węzłów nie przekracza $2E$. Konstrukcja jednej trasy kosztuje zatem
+$O(\min(L\,d_{\max},E))$, pesymistycznie $O(E)$. W każdej iteracji dochodzi parowanie na $2E$ wpisach słownika
+($O(E)$) i odkładanie wzdłuż tras, które doszły do celu ($O(ML)$). Łącznie
 \[
-O((V+E)\log V),
+    T_{\mathrm{ACO}}=O\big(I\,(M\,\bar L\,\bar d+E)\big),\qquad \text{pesymistycznie } O(I\,M\,E).
 \]
+Pamięć to $O(E)$ na feromon, $O(V)$ na bieżącą mrówkę i $O(I)$ wpisów historii (wpis przechowuje odwołanie do
+najlepszej trasy, a nie jej kopię). \texttt{reroute} dodaje $O(E)$ na usunięcie feromonu nieistniejących łączy.
 
-gdzie:
+\paragraph{Porównanie z pomiarem.} Dla Geant2010 po trzeciej awarii (para 1, warm) Dijkstra trwał 0,067~ms,
+a pełny budżet ACO ($10\times50=500$ konstrukcji) 40~ms. Mrówki wykonały łącznie 6346 kroków i 23\,408 przejrzeń
+sąsiadów; do celu doszło 202 z 500. Budowa tras zajęła około 98\% czasu ACO, a parowanie około 1\%. Jedna konstrukcja trasy (około 70~µs) kosztuje mniej więcej tyle co cały przebieg Dijkstry, a ACO
+wykonuje ich setki. Stąd różnica dwóch--trzech rzędów wielkości przy pełnym budżecie. Czas ACO zależy też od
+tego, jak daleko zachodzą mrówki: ten sam budżet w wariancie cold trwał 19,6~ms, bo mrówki szybciej utykały
+(średnio 6,4 kroku zamiast 12,7).
 
-\begin{itemize}
-    \item $V$ -- liczba węzłów,
-    \item $E$ -- liczba krawędzi.
-\end{itemize}
-
-Dijkstra wykonuje jedno deterministyczne wyszukiwanie najkrótszej
-ścieżki.
-
-\subsection{ACO}
-
-ACO wykonuje wiele konstrukcji tras.
-
-Jeżeli:
-
-\begin{itemize}
-    \item $I$ -- liczba iteracji,
-    \item $A$ -- liczba mrówek,
-    \item $V$ -- liczba wierzchołków,
-    \item $\Delta$ -- średnia lub maksymalna liczba sąsiadów,
-\end{itemize}
-
-to koszt części związanej z budowaniem tras można w przybliżeniu zapisać:
-
-\[
-O(I \cdot A \cdot V \cdot \Delta).
-\]
-
-Dodatkowo występuje aktualizacja feromonu na krawędziach.
-
-W praktyce koszt ACO zależy więc bezpośrednio od:
-
-\begin{itemize}
-    \item liczby mrówek,
-    \item liczby iteracji,
-    \item wielkości grafu,
-    \item struktury grafu.
-\end{itemize}
-
-Nie występuje klasyczny koszt treningu znany z sieci neuronowych.
-Odpowiednikiem budżetu obliczeniowego jest liczba prób wykonywanych
-przez kolonię.
-
-Przykładowo:
-
-\[
-20 \text{ mrówek} \times 50 \text{ iteracji}
-=
-1000
-\]
-
-konstrukcji tras w fazie przed awarią.
-
-% -------------------------------------------------
-\section{Dotychczasowe wyniki projektu}
-% -------------------------------------------------
-
-\subsection{Poprawność implementacji}
-
-Aktualny projekt:
-
-\begin{itemize}
-    \item poprawnie wczytuje wybrane topologie,
-    \item uruchamia Dijkstrę,
-    \item uruchamia ACO,
-    \item symuluje awarie krawędzi,
-    \item symuluje awarie węzłów,
-    \item wykonuje rerouting,
-    \item zachowuje feromony pomiędzy fazami,
-    \item umożliwia wykonywanie powtarzalnych eksperymentów.
-\end{itemize}
-
-Wszystkie 43 automatyczne testy przechodzą poprawnie.
-
-\subsection{ACO a rozwiązanie optymalne}
-
-Przeprowadzone testy pokazują, że ACO:
-
-\begin{itemize}
-    \item w części przypadków znajduje dokładnie trasę optymalną,
-    \item w innych przypadkach znajduje trasę droższą,
-    \item przy ograniczonym budżecie może nie znaleźć trasy mimo jej istnienia.
-\end{itemize}
-
-Jest to istotna różnica względem Dijkstry, która dla aktualnej topologii
-wyznacza rozwiązanie optymalne.
-
-\section{Dotychczasowe wyniki -- warm vs cold}
-
-Eksperyment wykonano dla topologii Ans, Geant2010 i Deltacom.
-Dla każdej topologii wykorzystano 10 par źródło--cel oraz 10 seedów.
-Badano awarie krawędzi i węzłów.
+% =====================================================================
+\section{Środowisko, sprzęt i koszt obliczeń}
+% =====================================================================
 
 \begin{table}[H]
-\centering
-\small
-\begin{tabular}{llrrrr}
+\centering\small
+\begin{tabularx}{\textwidth}{p{2.4cm}XX}
 \toprule
-\textbf{Topologia} &
-\textbf{Awaria} &
-\textbf{found warm} &
-\textbf{found cold} &
-\textbf{med. ratio warm} &
-\textbf{med. ratio cold} \\
+& \textbf{Laptop (rozwój, testy)} & \textbf{Serwer (eksperymenty i pomiary czasu)} \\
 \midrule
-Ans & krawędź & 0.72 & 0.88 & 1.37 & 1.29 \\
-Ans & węzeł   & 0.77 & 0.83 & 1.29 & 1.28 \\
-Geant2010 & krawędź & 0.82 & 0.87 & 1.21 & 1.12 \\
-Geant2010 & węzeł   & 0.68 & 0.84 & 1.21 & 1.00 \\
-Deltacom & krawędź & 0.69 & 0.91 & 1.84 & 1.89 \\
-Deltacom & węzeł   & 0.67 & 0.87 & 1.77 & 1.83 \\
-\bottomrule
-\end{tabular}
-\caption{Wybrane wyniki eksperymentu warm vs cold.}
-\end{table}
-
-Wartości mediany \texttt{cost\_ratio} są liczone wyłącznie dla
-przebiegów, w których dany wariant znalazł trasę. Nie należy więc
-porównywać samych median bez informacji o \texttt{found\_rate}.
-Wariant, który znajduje więcej tras, może uwzględniać również
-trudniejsze scenariusze, których drugi wariant nie rozwiązał.
-
-Najważniejszym dotychczasowym wynikiem jest to, że wariant cold
-ma wyższy \texttt{found\_rate} we wszystkich sześciu kombinacjach
-topologii i rodzaju awarii.
-
-Nie oznacza to jednak, że cold zawsze znajduje lepszą trasę.
-Dla scenariuszy, w których oba warianty znajdują rozwiązanie,
-przewaga jakościowa nie jest jednoznaczna.
-
-Deltacom okazał się szczególnie trudny pod względem jakości
-znalezionych tras: mediany \texttt{cost\_ratio} wynoszą około
-1.8, a rozwiązanie optymalne pojawia się rzadko. Nie oznacza to
-jednak najniższego \texttt{found\_rate} we wszystkich wariantach.
-
-Różnice pomiędzy topologiami sugerują, że poza liczbą węzłów
-znaczenie może mieć również struktura grafu. Nie było to jednak
-dotychczas badane jako osobny czynnik eksperymentalny.
-
-\subsection{Obserwacja dotycząca koncentracji feromonu}
-
-Podczas analizy diagnostycznej zaobserwowano przypadki bardzo silnej
-koncentracji feromonu na wcześniej preferowanych trasach.
-W wybranych przebiegach wartości feromonu na różnych krawędziach
-różniły się nawet o kilka rzędów wielkości.
-
-Może to prowadzić do przedwczesnej zbieżności: po awarii zachowana
-informacja feromonowa nadal silnie kieruje mrówki w stronę fragmentów
-trasy preferowanych przed zmianą topologii.
-
-Jest to jedno z możliwych wyjaśnień obserwacji, że wariant warm
-częściej niż cold nie znajduje nowej trasy.
-
-Nie traktujemy jednak tej obserwacji jako pełnego dowodu związku
-przyczynowego. Wpływ koncentracji feromonu analizowano następnie
-w eksperymencie parametrów (sekcja~\ref{sec:wyniki-parametrow}):
-zmniejszenie znaczenia feromonu ($\alpha=0.5$) poprawiło wyniki,
-natomiast szybsze parowanie ($\rho=0.3$) ich nie poprawiło.
-
-% -------------------------------------------------
-\section{Wyniki eksperymentu parametrów ACO}
-\label{sec:wyniki-parametrow}
-% -------------------------------------------------
-
-Pełny eksperyment parametrów został wykonany dla trzech topologii:
-Ans, Geant2010 oraz Deltacom.
-
-Dla każdej topologii wykorzystano 20 różnych par źródło--cel,
-10 wartości seed oraz dwa rodzaje awarii: awarię krawędzi i awarię węzła.
-
-Po odrzuceniu scenariuszy, w których nie było możliwe wybranie elementu
-awarii lub awaria powodowała rozspójnienie źródła i celu, pozostawiono:
-
-\begin{table}[H]
-\centering
-\begin{tabular}{lrrr}
-\toprule
-\textbf{Topologia} & \textbf{Scenariusze} & \textbf{Wiersze surowe} & \textbf{Konfiguracje} \\
-\midrule
-Ans       & 34 & 3060 & 9 \\
-Geant2010 & 31 & 2790 & 9 \\
-Deltacom  & 37 & 3330 & 9 \\
-\bottomrule
-\end{tabular}
-\caption{Rozmiar pełnego eksperymentu parametrów.}
-\end{table}
-
-Każda konfiguracja ACO została uruchomiona na dokładnie tym samym
-zestawie scenariuszy i seedów. Pozwala to porównywać konfiguracje
-parami bez zmiany badanego problemu. Wszystkie sprawdzenia
-integralności wyników zakończyły się poprawnie.
-
-\subsection{Wpływ parametru alpha}
-
-Najbardziej wyraźny wpływ spośród badanych parametrów miał parametr
-$\alpha$, określający znaczenie feromonu przy wyborze kolejnego węzła.
-
-Konfiguracja bazowa wykorzystuje:
-
-\[
-\alpha = 1.
-\]
-
-Zmniejszenie wartości do:
-
-\[
-\alpha = 0.5
-\]
-
-poprawiło wyniki na wszystkich trzech topologiach.
-
-Dla Geant2010:
-
-\[
-\mathrm{found\_rate}: 0.939 \rightarrow 0.997,
-\]
-
-natomiast mediana:
-
-\[
-\mathrm{cost\_ratio}: 1.288 \rightarrow 1.000.
-\]
-
-Dla Deltacom:
-
-\[
-\mathrm{found\_rate}: 0.851 \rightarrow 0.943,
-\]
-
-oraz:
-
-\[
-\mathrm{cost\_ratio}: 1.641 \rightarrow 1.259.
-\]
-
-Poprawa dotyczy również fazy przed awarią: na Deltacom mediana
-\texttt{cost\_ratio} przed awarią zmniejszyła się z 1.584 do 1.244.
-Ponieważ $\alpha$ obowiązuje w całym przebiegu, wynik opisuje
-konfigurację ACO jako całość, a nie wyłącznie sam rerouting.
-
-Jednocześnie zwiększenie $\alpha$ do 2 pogorszyło wyniki.
-Na Deltacom uzyskano wtedy:
-
-\[
-\mathrm{found\_rate}=0.770,
-\]
-
-oraz medianę:
-
-\[
-\mathrm{cost\_ratio}=1.886.
-\]
-
-Wyniki sugerują, że zbyt duże znaczenie feromonu zwiększa ryzyko
-przedwczesnego utrwalenia wcześniej preferowanych tras.
-Mniejsze $\alpha$ zwiększa rolę eksploracji i pozwala kolonii skuteczniej
-szukać alternatywnych rozwiązań.
-
-\subsection{Wpływ parametru beta}
-
-Parametr $\beta$ określa znaczenie heurystyki związanej z kosztem
-krawędzi.
-
-Konfiguracja:
-
-\[
-\beta = 1
-\]
-
-wypadała zwykle lepiej od:
-
-\[
-\beta = 4.
-\]
-
-Na Geant2010 dla $\beta=1$ otrzymano:
-
-\[
-\mathrm{found\_rate}=0.987,
-\qquad
-\mathrm{cost\_ratio}=1.116,
-\]
-
-natomiast dla $\beta=4$:
-
-\[
-\mathrm{found\_rate}=0.835,
-\qquad
-\mathrm{cost\_ratio}=1.465.
-\]
-
-Podobna zależność wystąpiła na Deltacom. Na Ans różnice były niewielkie.
-
-Wyniki wskazują, że zbyt silne preferowanie lokalnie tanich krawędzi
-nie musi prowadzić do lepszego rozwiązania całej trasy.
-
-\subsection{Wpływ współczynnika parowania rho}
-
-Dla parametru $\rho$ badano wartości:
-
-\[
-0.05,\quad 0.1,\quad 0.3.
-\]
-
-Wpływ $\rho$ był mniejszy niż wpływ $\alpha$, ale jego kierunek był
-taki sam na wszystkich trzech topologiach.
-
-Wartość $\rho=0.05$ dawała wyniki równe lub nieznacznie lepsze od
-konfiguracji bazowej. W porównaniu parami przewagę nad konfiguracją
-bazową miała w 8, 37 i 57 przebiegach, a była od niej gorsza
-odpowiednio w 0, 3 i 9 przebiegach (Ans, Geant2010, Deltacom).
-
-Wartość $\rho=0.3$ pogarszała zarówno skuteczność znajdowania tras,
-jak i ich jakość. \texttt{found\_rate} wyniósł:
-
-\begin{itemize}
-    \item Ans: 0.838 (bazowo 0.876),
-    \item Geant2010: 0.877 (bazowo 0.939),
-    \item Deltacom: 0.770 (bazowo 0.851).
-\end{itemize}
-
-Wynik ten jest istotny w kontekście koncentracji feromonu.
-Szybsze parowanie nie poprawiło adaptacji po awarii. Możliwym
-wyjaśnieniem jest to, że przy wyższym $\rho$ szybciej znika nie tylko
-stary feromon, ale również rośnie względne znaczenie feromonu
-odkładanego w bieżących iteracjach, co sprzyja szybkiemu utrwaleniu
-pierwszych znalezionych tras. Jest to jednak hipoteza, która nie była
-osobno weryfikowana.
-
-\subsection{Wpływ liczby mrówek}
-
-Po awarii badano 10, 20 oraz 40 mrówek na iterację.
-
-Zwiększenie liczby mrówek dawało jedynie niewielką poprawę jakości
-i skuteczności.
-
-Dla Ans:
-
-\[
-\mathrm{found\_rate}
-=
-0.876,\ 0.882,\ 0.882
-\]
-
-odpowiednio dla 10, 20 i 40 mrówek.
-
-Jednocześnie mediana czasu wzrosła w przybliżeniu:
-
-\[
-83\ \mathrm{ms}
-\rightarrow
-157\ \mathrm{ms}
-\rightarrow
-310\ \mathrm{ms}.
-\]
-
-Oznacza to, że dwukrotne i czterokrotne zwiększenie liczby mrówek
-zwiększa koszt obliczeniowy znacznie bardziej niż poprawia jakość wyniku.
-
-Z tego punktu widzenia konfiguracja bazowa z 10 mrówkami daje korzystny
-kompromis pomiędzy jakością i czasem.
-
-\subsection{Wpływ liczby iteracji}
-
-Wyniki analizowano po:
-
-\[
-10,\quad 20,\quad 50,\quad 100
-\]
-
-iteracjach.
-
-Większość poprawy następowała w pierwszych 10 iteracjach.
-
-Odsetek przebiegów, w których iteracje 11--100 poprawiły rozwiązanie,
-wynosił:
-
-\[
-2.4\% \quad \text{dla Ans},
-\]
-
-\[
-8.9\% \quad \text{dla Geant2010},
-\]
-
-\[
-12.9\% \quad \text{dla Deltacom}.
-\]
-
-Dla konfiguracji bazowej found rate zmienił się pomiędzy iteracją
-10 i 100 następująco:
-
-\begin{itemize}
-    \item Ans: $0.868 \rightarrow 0.876$,
-    \item Geant2010: $0.903 \rightarrow 0.939$,
-    \item Deltacom: $0.819 \rightarrow 0.851$.
-\end{itemize}
-
-Największa poprawa w kolejnych iteracjach wystąpiła dla $\alpha=0.5$.
-
-Na Geant2010 mediana cost ratio poprawiła się:
-
-\[
-1.044 \rightarrow 1.000,
-\]
-
-a na Deltacom:
-
-\[
-1.345 \rightarrow 1.259.
-\]
-
-Wynik ten wskazuje, że zwiększenie liczby iteracji nie zawsze daje
-proporcjonalną poprawę rozwiązania.
-
-\subsection{Różnice pomiędzy topologiami}
-
-Badane topologie różnią się pod względem trudności problemu.
-
-Ans okazał się najłatwiejszy. Dla większości konfiguracji mediana
-cost ratio wynosiła:
-
-\[
-1.000.
-\]
-
-Oznacza to, że wśród znalezionych tras ACO często osiągało koszt optymalny.
-
-Geant2010 lepiej różnicował konfiguracje i pokazał wyraźny wpływ
-parametrów $\alpha$ i $\beta$.
-
-Deltacom był najtrudniejszy pod względem jakości rozwiązania.
-Dla konfiguracji bazowej mediana cost ratio wynosiła:
-
-\[
-1.641,
-\]
-
-a rozwiązanie optymalne znajdowano jedynie w około:
-
-\[
-4.6\%
-\]
-
-przebiegów.
-
-W tym eksperymencie trudność rosła wraz z liczbą węzłów
-(Ans, Geant2010, Deltacom). Na podstawie trzech topologii nie da się
-jednak oddzielić wpływu rozmiaru grafu od wpływu jego struktury.
-W eksperymencie warm vs cold Ans wypadał gorzej niż Geant2010, co
-sugeruje, że znaczenie mogą mieć także struktura grafu i sposób
-wyboru awarii.
-
-\subsection{Ograniczenia interpretacji}
-
-\begin{itemize}
-    \item Zastosowano metodę \textit{one factor at a time}, dlatego
-          eksperyment nie bada interakcji pomiędzy parametrami.
-    \item Najlepsza wartość $\alpha=0.5$ była jednocześnie najmniejszą
-          badaną wartością. Nie wiadomo, czy jeszcze mniejsze $\alpha$
-          nie dałoby lepszych wyników.
-    \item Seedy zmieniają losowość ACO, ale nie scenariusze, dlatego
-          przebiegi dla tego samego scenariusza nie są niezależne.
-          Nie wykonano testów statystycznych.
-    \item Pomiary czasu dla Deltacom zostały zakłócone przez inne
-          operacje wykonywane równolegle na komputerze, dlatego zależność
-          czasu od liczby mrówek jest raportowana na podstawie Ans.
-\end{itemize}
-
-\subsection{Najważniejsze wnioski z eksperymentu}
-
-Na podstawie pełnego eksperymentu można wskazać następujące obserwacje:
-
-\begin{enumerate}
-    \item parametr $\alpha$ ma największy spośród badanych parametrów
-          wpływ na wyniki ACO,
-    \item zmniejszenie $\alpha$ z 1 do 0.5 poprawia zarówno skuteczność
-          znajdowania tras, jak i ich jakość,
-    \item w badanym zakresie wyższe $\alpha$ było związane z silniejszym
-          podążaniem za feromonem i gorszymi wynikami,
-    \item wyższe $\beta$ silniej premiowało lokalnie tanie krawędzie,
-          co w badanych konfiguracjach pogarszało wyniki,
-    \item szybsze parowanie feromonu ($\rho=0.3$) nie poprawia adaptacji
-          po awarii, a $\rho=0.05$ daje wyniki równe lub nieznacznie lepsze
-          od konfiguracji bazowej,
-    \item zwiększenie liczby mrówek daje niewielką poprawę kosztem
-          znacznie większego czasu obliczeń,
-    \item większość poprawy rozwiązania następuje w pierwszych iteracjach,
-    \item trudność problemu silnie zależy od badanej topologii.
-\end{enumerate}
-
-% -------------------------------------------------
-\section{Ograniczenia obecnej implementacji}
-% -------------------------------------------------
-
-Aktualny projekt posiada kilka świadomie przyjętych ograniczeń.
-
-\subsection{Brak backtrackingu}
-
-Podczas budowania pojedynczej trasy mrówka nie wraca do wcześniej
-odwiedzonych węzłów.
-
-Jeżeli trafi w ślepą gałąź, jej próba kończy się niepowodzeniem.
-
-Może to prowadzić do sytuacji, w której:
-
-\[
-\text{trasa istnieje}
-\]
-
-ale:
-
-\[
-\text{konkretna mrówka jej nie znajduje}.
-\]
-
-Jest to jedna z prawdopodobnych przyczyn niższego found rate.
-
-\subsection{Jedna awaria w podstawowym scenariuszu}
-
-Aktualnie podstawowy symulator analizuje pojedynczą zmianę topologii.
-
-W rzeczywistych sieciach awarie mogą następować kolejno.
-
-\subsection{Brak modelowania ruchu sieciowego}
-
-Projekt nie symuluje obecnie:
-
-\begin{itemize}
-    \item kolejek pakietów,
-    \item przepustowości,
-    \item zmiennego obciążenia,
-    \item strat pakietów.
-\end{itemize}
-
-Koszt krawędzi ma charakter statyczny.
-
-\subsection{Przybliżony koszt połączenia}
-
-Koszt jest wyznaczany na podstawie danych geograficznych i nie jest
-rzeczywistym pomiarem opóźnienia.
-
-% -------------------------------------------------
-\section{Plan dalszego rozwoju}
-% -------------------------------------------------
-
-\subsection{Backtracking}
-
-Planowane jest rozszerzenie ACO o możliwość cofnięcia się po dojściu
-do ślepej gałęzi.
-
-Porównane zostaną:
-
-\begin{enumerate}
-    \item obecne ACO,
-    \item ACO z ponownym startem po utknięciu,
-    \item ACO z backtrackingiem.
-\end{enumerate}
-
-Główne miary:
-
-\begin{itemize}
-    \item found rate,
-    \item cost ratio,
-    \item czas,
-    \item liczba przypadków utknięcia,
-    \item liczba wykonanych kroków cofania.
-\end{itemize}
-
-\subsection{Wiele awarii}
-
-Drugim planowanym rozszerzeniem jest seria kolejnych awarii.
-
-Pozwoli to zbadać bardziej dynamiczny charakter problemu.
-
-\subsection{Strategie pamięci}
-
-Możliwe będzie porównanie:
-
-\begin{itemize}
-    \item warm -- zachowanie feromonów,
-    \item cold -- całkowity reset,
-    \item częściowy reset -- osłabienie starego feromonu.
-\end{itemize}
-
-% -------------------------------------------------
-\section{Dotychczasowe wyniki z literatury}
-% -------------------------------------------------
-
-Literatura wskazuje, że algorytmy mrówkowe są wykorzystywane zarówno do
-klasycznych problemów optymalizacyjnych, jak i do routingu.
-
-Najważniejsze wnioski związane z projektem są następujące:
-
-\begin{itemize}
-    \item ACO pozwala budować rozwiązanie w sposób zdecentralizowany,
-    \item feromon może pełnić rolę rozproszonej pamięci,
-    \item algorytmy mrówkowe mogą reagować na zmieniające się warunki,
-    \item szybkość adaptacji zależy od mechanizmu aktualizacji feromonu,
-    \item zbyt silne wykorzystanie feromonu może prowadzić do przedwczesnej zbieżności,
-    \item zbyt silna eksploracja może zwiększać koszt obliczeniowy,
-    \item w dynamicznych sieciach przydatne mogą być lokalna naprawa tras oraz utrzymywanie alternatywnych możliwości routingu.
-\end{itemize}
-
-Prace AntNet i AntHocNet pokazują możliwość wykorzystania zachowań
-mrówkowych w dynamicznym routingu sieciowym.
-
-% -------------------------------------------------
-\section{Aktualny stan realizacji projektu}
-% -------------------------------------------------
-
-\begin{table}[H]
-\centering
-\begin{tabularx}{\textwidth}{Xc}
-\toprule
-\textbf{Element} & \textbf{Stan} \\
-\midrule
-Wczytywanie Topology Zoo & zrealizowane \\
-Model grafu ważonego & zrealizowane \\
-Dijkstra & zrealizowane \\
-ACO & zrealizowane \\
-Historia iteracji ACO & zrealizowane \\
-Awaria krawędzi & zrealizowane \\
-Awaria węzła & zrealizowane \\
-Rerouting ACO & zrealizowane \\
-Metryki & zrealizowane \\
-Testy automatyczne & 43 testy, wszystkie przechodzą \\
-Eksperyment warm vs cold & zrealizowany \\
-Eksperyment parametrów & zrealizowany \\
-Pełny eksperyment parametrów & zrealizowany \\
-Analiza parametrów ACO & zrealizowana \\
-Wykresy końcowe & do zrobienia \\
-Wizualizacja tras & do zrobienia \\
-Backtracking & planowane rozszerzenie \\
-Wiele kolejnych awarii & planowane rozszerzenie \\
+Procesor & Intel Core i5-1145G7, 4 rdzenie / 8 wątków & AMD EPYC-Milan, 4 rdzenie / 8 wątków (Hetzner CCX33,
+    dedykowane vCPU) \\
+Pamięć & 16 GB (15 GB dostępne) & 30 GiB \\
+System & Windows 11 & Ubuntu 24.04.5 LTS \\
+Python & 3.12.9 & 3.12.3 \\
+Biblioteki & \multicolumn{2}{l}{identyczne wersje (\texttt{requirements.txt})} \\
 \bottomrule
 \end{tabularx}
-\caption{Aktualny stan projektu.}
+\caption{Środowiska obliczeniowe.}
 \end{table}
 
-% -------------------------------------------------
-\section{Plan prezentacji}
-% -------------------------------------------------
+Projekt nie wymaga GPU ani specjalnego sprzętu; wszystko można uruchomić na zwykłym komputerze. Większe eksperymenty
+przenieśliśmy na wynajęty serwer z dwóch powodów: laptop w trakcie pracy był obciążony innymi programami, co
+zakłócało pomiary czasu, a strojenie na siatce trwałoby na nim kilka godzin. Czasów z laptopa i z serwera nigdy nie
+porównujemy ze sobą: wszystkie czasy w rozdziale wyników pochodzą z serwera, z pomiarów w jednym procesie przy
+bezczynnym systemie.
 
-Proponowany układ prezentacji:
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{Xrr}
+\toprule
+\textbf{Eksperyment} & \textbf{przebiegi ACO} & \textbf{czas na serwerze} \\
+\midrule
+Strojenie: siatka 147 konfiguracji (Geant2010, Deltacom), walidacja, pomiar czasu; 6 procesów & 98\,710 & 11,5 min$^{*}$ \\
+Trzy kolejne awarie; 6 procesów & 6\,180 & 3,2 min \\
+Liczebność kolonii (jakość 6 procesów, czas 1 proces) & 41\,366 & 11,7 min \\
+Skalowalność Cogentco i Kdl; 1 proces & 5\,960 & 15 min \\
+\bottomrule
+\end{tabularx}
+\caption{Koszt obliczeń. $^{*}$Część siatki dla Ans policzono wcześniej na laptopie i wczytano z zapisanej
+części z tym samym skrótem kodu.}
+\end{table}
 
-\begin{enumerate}
-    \item problem i motywacja,
-    \item routing jako problem grafowy,
-    \item dane z Internet Topology Zoo,
-    \item stack technologiczny,
-    \item Dijkstra jako baseline,
-    \item teoria ACO,
-    \item implementacja ACO,
-    \item symulacja awarii,
-    \item miary oceny,
-    \item testowanie i złożoność,
-    \item wyniki Dijkstra vs ACO,
-    \item wyniki warm vs cold,
-    \item wpływ parametrów,
-    \item wizualizacja tras,
-    \item ograniczenia,
-    \item dalszy rozwój,
-    \item wnioski.
-\end{enumerate}
+Strojenie było najdroższym krokiem, bo każda z 147 konfiguracji przechodzi 20 par, 3 seedy i dwa rodzaje awarii
+w każdej sieci. To typowy koszt metaheurystyki, którego Dijkstra nie ma: Dijkstra nie ma parametrów do strojenia.
 
-% -------------------------------------------------
-\section{Podsumowanie}
-% -------------------------------------------------
+% =====================================================================
+\section{Metodologia eksperymentów}
+% =====================================================================
 
-Projekt łączy klasyczny algorytm grafowy z metaheurystyką inspirowaną
-zachowaniem kolonii mrówek.
+\subsection{Miary}
 
-Dijkstra pozwala uzyskać rozwiązanie optymalne i pełni rolę punktu
-odniesienia.
-
-ACO jest algorytmem stochastycznym. Jego zaletą nie jest gwarancja
-znalezienia lepszej trasy niż Dijkstra, ale możliwość badania:
+Projekt nie jest problemem klasyfikacji, więc miary takie jak accuracy, precision, recall, F1 czy AUC nie mają
+zastosowania. Używamy miar właściwych dla optymalizacji:
 
 \begin{itemize}
-    \item adaptacji,
-    \item pamięci feromonowej,
-    \item eksploracji wielu rozwiązań,
-    \item zachowania po zmianie środowiska.
+    \item \textbf{koszt względny} $C_{\mathrm{ACO}}/C_{\mathrm{opt}}$, gdzie $C_{\mathrm{opt}}$ to optimum Dijkstry na
+          tym samym grafie (przed albo po awarii); odchylenie od optimum to $(C_{\mathrm{ACO}}/C_{\mathrm{opt}}-1)
+          \cdot 100\%$;
+    \item \textbf{\wf}: odsetek \emph{wszystkich} przebiegów, w których ACO znalazło trasę najwyżej 5\% droższą
+          od optimum; brak trasy liczy się jako porażka. To główna miara projektu, bo łączy jakość i skuteczność;
+    \item \textbf{trasa znaleziona} (\textit{found}) i \textbf{optimum} (koszt równy optymalnemu z tolerancją
+          $10^{-6}$; trasa może się różnić przy równych kosztach);
+    \item \textbf{iteracja} pierwszej trasy, trasy do 5\% i trasy końcowej oraz odpowiadające im czasy
+          (podrozdział o pomiarze czasu);
+    \item \textbf{\wf\ po $k$ iteracjach} z historii jednego przebiegu (punkty kontrolne 1, 2, 5, 10, 20, 50, 100).
 \end{itemize}
 
-Dotychczasowe eksperymenty wskazują, że zachowanie wcześniejszego
-feromonu nie zawsze poprawia wyniki po awarii. Jest to interesujący
-rezultat, ponieważ pokazuje, że pamięć wcześniejszych rozwiązań może
-zarówno pomagać, jak i utrudniać adaptację.
+Próg 5\% jest umowny; dlatego pokazujemy też pełne rozkłady kosztu względnego (dystrybuanty).
 
-Eksperyment parametrów wykazał, że największy wpływ na wyniki ma
-parametr $\alpha$: zmniejszenie znaczenia feromonu poprawia zarówno
-skuteczność znajdowania tras, jak i ich jakość. Zwiększanie liczby
-mrówek daje niewielkie korzyści przy wyraźnym wzroście czasu obliczeń,
-natomiast kolejne iteracje po początkowej fazie stosunkowo rzadko
-prowadzą do dalszej poprawy rozwiązania.
+\subsection{Pary, seedy i scenariusze}
 
-Dalsza część projektu obejmuje wizualizację wyników oraz rozszerzenie
-algorytmu o obsługę ślepych gałęzi i bardziej dynamiczne scenariusze
-awarii.
+Dla każdej sieci losujemy 20 par strojących i 30 rozłącznych z nimi par walidacyjnych. Strojenie korzysta tylko
+z par strojących, a wszystkie wyniki końcowe (walidacja, trzy awarie, kolonia, skalowalność) z par walidacyjnych.
+Odpowiada to podziałowi na zbiór uczący i testowy: klasyczna walidacja krzyżowa nie ma tu zastosowania, bo nie
+uczymy modelu, ale wybór parametrów oceniony na tych samych parach byłby zawyżony. Dla każdej pary wybieramy jedną
+awarię łącza i jedną awarię węzła z trasy Dijkstry (jeśli istnieje element, którego usunięcie nie odcina celu).
+Każdy scenariusz liczymy dla 10 seedów (strojenie: 3).
 
-% -------------------------------------------------
-\section{Literatura}
-% -------------------------------------------------
+\subsection{Przebieg eksperymentów}
 
-\begin{thebibliography}{9}
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{p{3.4cm}Xp{3.3cm}}
+\toprule
+\textbf{Eksperyment} & \textbf{Ustawienia} & \textbf{Rola} \\
+\midrule
+Zmiana jednego parametru (OFAT) & od bazowej $\alpha=1,\beta=2,\rho=0{,}1,Q=100$: $\alpha\in\{0{,}5;2\}$,
+    $\beta\in\{1;4\}$, $\rho\in\{0{,}05;0{,}3\}$, mrówki po awarii $\{20;40\}$; 20 par strojących, 10 seedów,
+    20$\times$50 przed i $M\times100$ po awarii & główny, wstępne rozpoznanie parametrów \\
+Siatka & $\alpha\in\{0{,}25;0{,}5;1;2\}$, $\beta\in\{0{,}5;1;2\}$, $\rho\in\{0{,}05;0{,}1;0{,}3\}$,
+    $Q\in\{0{,}01;0{,}1;1;100\}$ oraz 3 kontrole $\alpha=0$; 20 par, 3 seedy, 20$\times$50 przed i 10$\times$50
+    po awarii (warm) & główny, wybór konfiguracji \\
+Walidacja & 5 konfiguracji (bazowa, najlepsza zmiana OFAT, nastrojona, dwie bez feromonu) na 30 nowych parach,
+    10 seedów, warm i cold & główny, ocena końcowa \\
+Pomiar czasu & te same konfiguracje, seedy 0--2, jeden proces & główny \\
+Trzy kolejne awarie & nastrojone ACO, 30 par, 10 seedów, 3 awarie łączy, warm i cold, 10$\times$50 po każdej &
+    uzupełniający \\
+Liczebność kolonii & przed awarią 5--40 mrówek; po awarii 5--40 mrówek $\times$ 50 oraz podział budżetu 500
+    konstrukcji (5$\times$100, 10$\times$50, 20$\times$25, 50$\times$10) & uzupełniający \\
+Skalowalność & Cogentco, Kdl; protokół walidacji; budżet referencyjny i 4$\times$ większy (40$\times$100 przed,
+    20$\times$100 po) & rozszerzenie \\
+Wstępne: ACO bazowe, warm/cold & awaria z trasy ACO, parametry bazowe, laptop & wstępne, tylko kontekst \\
+\bottomrule
+\end{tabularx}
+\caption{Eksperymenty.}
+\end{table}
+
+Strojenie ocenia każdą konfigurację średnią \wf\ z fazy przed awarią i po awarii (warm), uśrednioną po trzech
+sieciach. Konfiguracja na pierwszym miejscu ($\alpha=0{,}5$, $\beta=0{,}5$, $\rho=0{,}1$, $Q=0{,}01$) jest
+,,nastrojonym ACO'' we wszystkich dalszych eksperymentach; nie stroiliśmy jej ponownie dla większych sieci.
+
+\subsection{Metody statystyczne}
+
+Przebiegi tej samej pary (różne seedy i awarie) nie są niezależne, dlatego przedziały ufności liczymy bootstrapem
+po \textbf{parach} \cite{efron1993}: losujemy ze zwracaniem całe pary źródło--cel (2000 powtórzeń) i bierzemy
+percentyle 2,5 i 97,5 średniej. Porównania konfiguracji i wariantów są \textbf{sparowane}: różnicę liczymy na tych
+samych przebiegach (para, seed, awaria), a przedział tej różnicy znów bootstrapem po parach. Różnice podajemy
+w punktach procentowych (p.p.).
+
+Nie stosujemy poprawki na wielokrotne porównania. Raportujemy kilkadziesiąt przedziałów, więc kilka z nich może
+nie obejmować zera przypadkiem; pojedynczego takiego przedziału nie traktujemy jako dowodu, a wnioski opieramy na
+efektach powtarzających się w kilku sieciach lub fazach. Przedziały dla Ans i Geant2010 bywają zdegenerowane
+(np.\ [100\%; 100\%]), bo wszystkie przebiegi dały ten sam wynik; nie znaczy to, że prawdziwa skuteczność wynosi
+dokładnie 100\%.
+
+\subsection{Testy oprogramowania}
+
+Zestaw 186 testów pytest obejmuje: kontrakt grafu (spójność, brak pętli, wagi), Dijkstrę porównywaną z
+\texttt{networkx.dijkstra\_path}, ACO (poprawność tras, powtarzalność przy tym samym seedzie, parowanie i odkładanie,
+rerouting bez uszkodzonych łączy), wybór awarii (brak elementów odcinających cel), metryki, wznawianie eksperymentów
+z manifestami, ,,dymne'' uruchomienie wszystkich eksperymentów i pełnej analizy w małej skali oraz wizualizację
+(zgodność odtwarzanego przebiegu z oficjalnymi CSV). Kod sprawdza też Ruff.
+
+% =====================================================================
+\section{Wyniki}
+% =====================================================================
+
+Wszystkie liczby w tym rozdziale pochodzą z plików w \texttt{results/} i raportu \texttt{analysis/raport.md}
+(generowanego przez \texttt{src/experiments/analysis.py}).
+
+\subsection{Wstępne eksperymenty z parametrami bazowymi}
+
+Pierwsza wersja ACO z parametrami ,,podręcznikowymi'' ($\alpha=1$, $\beta=2$, $\rho=0{,}1$, $Q=100$) prawie zawsze
+znajdowała jakąś trasę, ale często złą: w walidacji \wf\ przed awarią wyniosło 52\% (Ans), 46\% (Geant2010) i 19\%
+(Deltacom), a po awarii (warm) 33\%, 44\% i 10\%. Trasa końcowa pojawiała się zwykle w pierwszej iteracji i już się
+nie zmieniała. To klasyczny obraz przedwczesnej zbieżności: przy $Q=100$ pierwsza trasa dostaje feromon o rzędy
+wielkości większy od początkowego i dalsze mrówki praktycznie tylko ją powtarzają. Wstępny eksperyment warm/cold
+(z awarią wybieraną z trasy ACO) dawał przewagę cold w odsetku znalezionych tras, co potwierdziło, że silny,
+nieaktualny feromon może szkodzić.
+
+\subsection{Zmiana jednego parametru (OFAT)}
+
+Na parach strojących, po awarii, największy efekt miało zmniejszenie $\alpha$ do 0,5: +15,0 p.p. (Ans), +20,3 p.p.
+(Geant2010) i +15,2 p.p. (Deltacom) w \wf. Zwiększenie $\alpha$ do 2 (od $-4{,}2$ do $-14{,}7$ p.p.) i $\beta$ do 4 (do $-16{,}8$ p.p. w Geant2010)
+pogarszało wynik, $\rho=0{,}3$ również (do $-12{,}9$ p.p.). Więcej mrówek po awarii dawało małe, choć zwykle dodatnie zmiany (do +5,6 p.p.). OFAT nie mówi jednak nic
+o interakcjach i wszystkie zmiany startują z punktu, w którym kolonia zbiega się zbyt szybko, dlatego przeszliśmy
+do pełnej siatki.
+
+\subsection{Siatka parametrów i interakcje}
+\label{sec:wyniki-strojenie}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{05_siatka_interakcje.png}
+\caption{\wf\ dla par parametrów (średnia po pozostałych parametrach, $\alpha>0$, pary strojące).}
+\label{fig:siatka}
+\end{figure}
+
+Średnio najlepsze były najmniejsze wartości $\alpha$, $\beta$ i $Q$ (tabela~\ref{tab:siatka}); $\rho$ miało
+najmniejszy wpływ. Parametry nie działają niezależnie (rys.~\ref{fig:siatka}): przy $\alpha=0{,}25$ wartość $Q$ prawie nie ma
+znaczenia (77,5--79,0\%), a przy $\alpha=0{,}5$ przejście z $Q=0{,}01$ na $Q=100$ obniża \wf\ z 75,3\% do 59,2\%
+(średnie z trzech sieci), bo oba parametry wzmacniają wpływ feromonu. Wszystkie
+konfiguracje z pierwszej dziesiątki mają $\beta=0{,}5$ i $\alpha\le0{,}5$, a różnice między nimi są małe (pierwsza
+88,3\%, druga 87,9\%). Wybrana konfiguracja jest więc dobrym przedstawicielem obszaru dobrych ustawień, a nie
+jedynym optimum; nie jest też optimum globalnym poza badaną siatką.
+
+\begin{table}[H]
+\centering\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrr}
+\toprule
+\textbf{Parametr} & \textbf{wartość} & \textbf{Ans} & \textbf{Geant2010} & \textbf{Deltacom} \\
+\midrule
+$\alpha$ & 0,25 / 0,5 / 1 / 2 & 94,1 / 85,8 / 65,6 / 48,7 & 97,1 / 87,9 / 65,4 / 45,9 & 49,2 / 43,2 / 24,5 / 14,3 \\
+$\beta$ & 0,5 / 1 / 2 & 81,5 / 76,7 / 62,5 & 78,8 / 76,6 / 66,8 & 39,2 / 33,2 / 26,0 \\
+$\rho$ & 0,05 / 0,1 / 0,3 & 76,1 / 74,5 / 70,1 & 76,9 / 75,2 / 70,1 & 34,6 / 34,0 / 29,8 \\
+$Q$ & 0,01 / 0,1 / 1 / 100 & 77,3 / 74,6 / 72,7 / 69,7 & 81,4 / 77,0 / 72,2 / 65,7 & 36,3 / 34,4 / 32,5 / 28,0 \\
+\bottomrule
+\end{tabular}}
+\caption{Średnie \wf\ [\%] dla wartości każdego parametru (uśrednione po pozostałych, $\alpha>0$, pary strojące; średnia z fazy przed awarią i po awarii warm).}
+\label{tab:siatka}
+\end{table}
+
+\subsection{Walidacja: bazowe, nastrojone i bez feromonu}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{06_walidacja.png}
+\caption{\wf\ z 95\% przedziałem na parach walidacyjnych dla pięciu konfiguracji i trzech faz.}
+\label{fig:walidacja}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{llrrr}
+\toprule
+\textbf{Sieć} & \textbf{konfiguracja} & \textbf{przed awarią} & \textbf{po awarii, warm} & \textbf{po awarii, cold} \\
+\midrule
+Ans & bazowa & 52,0 [36,2; 66,9] & 32,5 [20,2; 45,9] & 45,8 [33,8; 58,3] \\
+    & nastrojona & 100 & 100 & 100 \\
+    & bez feromonu (to samo $\beta$) & 100 & 100 & 100 \\
+Geant2010 & bazowa & 46,0 [32,3; 60,0] & 43,7 [31,3; 56,9] & 48,7 [35,6; 62,0] \\
+    & nastrojona & 100 & 98,7 [96,0; 100] & 94,3 [88,0; 99,1] \\
+    & bez feromonu (to samo $\beta$) & 100 & 94,1 [88,0; 98,4] & 94,1 [88,0; 98,4] \\
+Deltacom & bazowa & 19,3 [9,0; 32,0] & 10,2 [4,2; 18,0] & 10,2 [4,2; 18,2] \\
+    & nastrojona & 77,0 [64,0; 88,3] & 70,2 [57,8; 81,8] & 65,0 [53,5; 76,5] \\
+    & bez feromonu (to samo $\beta$) & 67,7 [54,3; 80,3] & 54,5 [41,3; 67,7] & 54,5 [41,3; 67,7] \\
+\bottomrule
+\end{tabular}
+\caption{\wf\ [\%] z 95\% przedziałem bootstrap po parach (walidacja, 30 par, 10 seedów; awarie łącza i węzła
+razem).}
+\label{tab:walidacja}
+\end{table}
+
+Strojenie poprawia \wf\ względem konfiguracji bazowej o 48--68 p.p. w każdej sieci i fazie (różnice sparowane,
+wszystkie przedziały daleko od zera). To największy efekt w całym projekcie: ten sam algorytm z innymi parametrami
+przechodzi od wyników nieprzydatnych do dobrych.
+
+Czy feromon w ogóle pomaga? Porównanie z kolonią bez feromonu ($\alpha=0$) przy tym samym $\beta=0{,}5$ wyodrębnia
+sam wpływ feromonu. W Ans obie wersje mają 100\%, więc problem jest za łatwy, żeby feromon miał znaczenie.
+W Geant2010 feromon daje +4,6 p.p. [+0,7; +10,7] po awarii (warm), a w Deltacom +9,3 p.p. [+3,7; +15,7] przed awarią
+i +15,7 p.p. [+8,7; +22,8] po niej. Komunikacja pośrednia przez feromon jest więc przydatna tam, gdzie problem jest
+trudny, ale większość poprawy względem konfiguracji bazowej wynika z tego, że przestajemy przeszkadzać kolonii zbyt
+silnym feromonem. Losowe przeszukiwanie sterowane samą heurystyką rozwiązuje małe sieci równie dobrze.
+
+\subsection{Jakość tras przed i po awarii}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{10_jakosc_nastrojonego_aco.png}
+\caption{Dystrybuanta odchylenia trasy nastrojonego ACO od optimum. Mianownikiem są wszystkie przebiegi, więc brak
+trasy obniża krzywą. Krzywa Ans pokrywa się z Geant2010 przed awarią.}
+\label{fig:ecdf}
+\end{figure}
+
+Nastrojone ACO w Ans i Geant2010 prawie zawsze znajduje trasę optymalną także po awarii; w Geant2010 w wariancie
+cold 95. centyl kosztu względnego wynosi 1,10. W Deltacom znajduje trasę zawsze, ale optimum tylko w 67\% przebiegów
+przed awarią i 54--56\% po niej, a 95. centyl kosztu to 1,17 przed i 1,22--1,28 po awarii
+(rys.~\ref{fig:ecdf}). Dijkstra w tych samych scenariuszach zawsze daje odchylenie 0\%.
+
+Awaria węzła nie okazała się trudniejsza od awarii łącza. Na tych samych parach i seedach różnica
+łącze -- węzeł (warm) wynosi 0,0 p.p. w Ans, $-2{,}8$ p.p. [$-8{,}4$; 0,0] w Geant2010 i $-7{,}0$ p.p.
+[$-16{,}0$; +2,0] w Deltacom, czyli węzeł bywa nawet nieco łatwiejszy. Możliwe wyjaśnienie: usunięcie węzła usuwa
+też ślepe odnogi, w które wcześniej trafiały mrówki.
+
+\subsection{Zbieżność i liczba iteracji}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{07_zbieznosc.png}
+\caption{\wf\ najlepszej dotąd trasy po kolejnych iteracjach (walidacja).}
+\label{fig:zbieznosc}
+\end{figure}
+
+Konfiguracja bazowa osiąga swój poziom po 1--2 iteracjach i dalej się nie poprawia, co jest objawem stagnacji.
+Nastrojone ACO poprawia się dłużej: w Deltacom przed awarią \wf\ rośnie z około 22\% po pierwszej iteracji do 49\%
+po dziesiątej i 77\% po pięćdziesiątej, i krzywa nie jest jeszcze płaska (rys.~\ref{fig:zbieznosc}). Wolniejsza
+zbieżność jest tu zaletą: kolonia dłużej eksploruje i znajduje lepsze trasy. Oznacza to jednak, że budżet 50 iteracji
+jest dla Deltacom za mały, a koszt dodatkowych iteracji pokazujemy w podrozdziale o liczebności kolonii.
+
+\subsection{Pamięć feromonu: warm i cold}
+
+Po nastrojeniu warm jest lepszy od cold w Geant2010 (+4,4 p.p. [+0,7; +9,8]) i Deltacom (+5,2 p.p. [+1,2; +9,7]),
+w Ans oba mają 100\%. Przy parametrach bazowych było odwrotnie: warm był gorszy w Ans ($-13{,}3$ p.p. [$-20{,}9$; $-5{,}5$]),
+w Geant2010 różnica wyniosła $-5{,}0$ p.p. [$-11{,}3$; +1,8], a w Deltacom 0,0 p.p. Pamięć pomaga więc tylko wtedy, gdy feromon nie jest zbyt skoncentrowany: umiarkowany ślad niesie
+użyteczną wiedzę o reszcie sieci, a bardzo silny ślad uparcie prowadzi w okolice awarii.
+
+\subsection{Trzy kolejne awarie}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{11_kolejne_awarie.png}
+\caption{\wf\ po kolejnych awariach łączy (95\% przedział). Każda awaria trafia w łącze aktualnej trasy Dijkstry.}
+\label{fig:awarie}
+\end{figure}
+
+Z każdą awarią trasa optymalna się wydłuża (w Ans po trzeciej awarii jej koszt to mediana 2,9 kosztu początkowego,
+a liczba skoków rośnie z 2 do 7) i problem staje się trudniejszy. W Deltacom \wf\ spada z 77\% przed awariami do
+64\% (warm) i 51\% (cold) po trzeciej. Przewaga warm rośnie z kolejnymi awariami: +6,3, +8,3 i +12,7 p.p.
+(wszystkie przedziały powyżej zera); w Geant2010 jest dodatnia po pierwszej i trzeciej awarii. Kolonia, która
+przetrwała kilka zmian, ma lepszą wiedzę o sieci niż kolonia zaczynająca od zera.
+
+Ans pokazuje drugą stronę pamięci. Cold utrzymuje prawie 100\%, a warm spada do 96\% po drugiej i 90\% po trzeciej
+awarii (różnica $-9{,}3$ p.p. [$-19{,}3$; $-1{,}4$]). W małej sieci po kilku awariach optymalna trasa jest daleko
+od dawnych, silnie wzmocnionych tras, a stary feromon przyciąga mrówki w złe miejsca. To lokalny przykład stagnacji,
+którą w dłuższym działaniu trzeba by kontrolować, np.\ częściowym resetem feromonu albo ograniczeniami jak w MMAS.
+
+\subsection{Liczebność kolonii i stały budżet}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{12_kolonia_i_budzet.png}
+\caption{\wf\ po awarii: liczba mrówek przy 50 iteracjach (lewy) i podział stałego budżetu 500 konstrukcji tras
+(prawy). Przed awarią zawsze 20$\times$50.}
+\label{fig:kolonia}
+\end{figure}
+
+Więcej mrówek po awarii pomaga tam, gdzie jest jeszcze co poprawiać: w Deltacom (warm) \wf\ rośnie z 62\% (5 mrówek)
+przez 70\% (10) i 80\% (20) do 85\% (40); każdy krok jest istotny w porównaniu sparowanym. Rośnie jednak również
+koszt, praktycznie liniowo z liczbą konstrukcji tras. Przy stałym budżecie 500 konstrukcji podział na mrówki
+i iteracje ma znaczenie drugorzędne dla warm (71--73\% w Deltacom), ale dla cold mało iteracji szkodzi (50$\times$10:
+$-5{,}5$ p.p. względem 10$\times$50), bo kolonia bez pamięci potrzebuje kilku iteracji, żeby feromon zaczął
+cokolwiek znaczyć. Wniosek praktyczny: o jakości decyduje głównie łączna liczba konstrukcji tras, czyli koszt.
+Liczba mrówek przed awarią prawie nie zmienia wyniku po awarii.
+
+\subsection{Czas obliczeń i opłacalność}
+\label{sec:czas}
+
+\begin{table}[H]
+\centering\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrr}
+\toprule
+\textbf{Sieć} & \textbf{faza} & \textbf{Dijkstra} & \textbf{ACO: 1. trasa} & \textbf{ACO: do 5\%}
+ & \textbf{ACO: budżet} & \textbf{budżet / Dijkstra} \\
+\midrule
+Ans       & przed & 0,0087 & 0,37 & 0,39 & 15,6 & ok.\ 1800$\times$ \\
+Geant2010 & przed & 0,020 & 0,45 & 0,56 & 20,2 & ok.\ 1000$\times$ \\
+Deltacom  & przed & 0,080 & 0,84 & 3,13 & 37,7 & ok.\ 470$\times$ \\
+Ans       & po, warm & 0,036 & 0,53 & 0,59 & 19,4 & ok.\ 530$\times$ \\
+Geant2010 & po, warm & 0,072 & 0,81 & 0,96 & 28,9 & ok.\ 400$\times$ \\
+Deltacom  & po, warm & 0,225 & 1,53 & 4,94 & 47,4 & ok.\ 210$\times$ \\
+\bottomrule
+\end{tabular}}
+\caption{Mediany czasu [ms] nastrojonego ACO i Dijkstry (serwer, jeden proces). Czas ,,do 5\%'' tylko z przebiegów,
+które go osiągnęły. Po awarii oba algorytmy działają na widoku grafu (\texttt{restricted\_view}), który spowalnia
+każdy z nich około 2,3--2,8 razy.}
+\label{tab:czas}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{09_oplacalnosc.png}
+\caption{Opłacalność: odsetek tras do 5\% od optimum a krotność czasu Dijkstry (czas stabilizacji, skala log).
+Dijkstra to gwiazdka w punkcie (1; 100\%).}
+\label{fig:oplacalnosc}
+\end{figure}
+
+W żadnym z kilku tysięcy pomiarów ACO nie znalazło trasy do 5\% od optimum szybciej, niż Dijkstra kończy obliczenia.
+Już pierwsza jakakolwiek trasa ACO pojawia się 7--42 razy później niż wynik Dijkstry, a pełny budżet, czyli
+rzeczywisty koszt uruchomienia, to setki razy czas Dijkstry. Uwzględniając nieudane przebiegi, jedna trasa do 5\%
+kosztuje w Deltacom około 340 (przed awarią) i 140 (po awarii, warm) czasów Dijkstry. Audyt pomiarów potwierdził,
+że różnica nie wynika z błędu pomiaru: oba algorytmy dostają ten sam graf, żaden nie korzysta z zapamiętanego wyniku,
+rozrzut powtórzeń to 2--9\% (Dijkstra) i 1--3\% (ACO), a powtórzone przebiegi ACO dały trasy identyczne z oficjalnymi
+(21 z 21 sprawdzonych przypadków). Różnica wynika z liczby operacji (rozdział~\ref{sec:zlozonosc}).
+
+\subsection{Skalowalność: Cogentco i Kdl}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lllrrr}
+\toprule
+\textbf{Sieć} & \textbf{faza} & \textbf{budżet} & \textbf{trasa} & \textbf{\wf\ [95\% CI]} & \textbf{x4 $-$ ref [p.p.]} \\
+\midrule
+Cogentco & przed & ref.\ & 72,3 & 60,0 [43,3; 76,3] & \\
+         &       & x4    & 88,3 & 71,0 [55,7; 85,7] & +11,0 [+5,0; +18,0] \\
+         & po, warm & ref.\ & 69,0 & 55,5 [40,5; 70,5] & \\
+         &          & x4    & 89,3 & 66,8 [52,7; 80,8] & +11,3 [+5,3; +18,0] \\
+         & po, cold & ref.\ & 63,8 & 46,5 [31,5; 62,0] & \\
+         &          & x4    & 75,7 & 62,0 [46,8; 76,5] & +15,5 [+8,7; +23,0] \\
+Kdl      & przed & ref.\ & 85,0 & 38,3 [24,0; 53,0] & \\
+         &       & x4    & 98,3 & 59,0 [44,0; 73,0] & +20,7 [+12,3; +30,0] \\
+         & po, warm & ref.\ & 76,1 & 32,4 [20,7; 45,3] & \\
+         &          & x4    & 91,7 & 44,1 [30,2; 58,5] & +11,7 [+5,3; +18,8] \\
+         & po, cold & ref.\ & 59,5 & 21,2 [10,7; 32,9] & \\
+         &          & x4    & 84,4 & 37,8 [25,4; 50,9] & +16,6 [+10,8; +22,8] \\
+\bottomrule
+\end{tabular}
+\caption{Nastrojone ACO w większych sieciach [\%]. Budżet ref.: 20$\times$50 przed i 10$\times$50 po awarii;
+x4: 40$\times$100 i 20$\times$100. 30 par, 10 seedów, awarie łącza i węzła.}
+\label{tab:skalowanie}
+\end{table}
+
+W większych sieciach ACO po raz pierwszy często \textbf{nie znajduje żadnej trasy}: w Kdl po awarii (cold) przy
+budżecie referencyjnym 40\% przebiegów kończy się bez trasy, a \wf\ spada do 21\%. Czterokrotnie większy budżet
+poprawia \wf\ o 11--21 p.p., ale nie przywraca poziomu z mniejszych sieci. Warm jest lepszy od cold także tutaj
+(Kdl, budżet referencyjny: 32\% wobec 21\%).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{13_skalowanie_dlugosc_trasy.png}
+\caption{\wf\ nastrojonego ACO a liczba skoków trasy optymalnej w pięciu sieciach (budżet referencyjny; grupy
+z co najmniej 20 przebiegami; Ans pokrywa się z Geant2010).}
+\label{fig:skoki}
+\end{figure}
+
+Różnic między sieciami nie należy przypisywać samej liczbie węzłów. Rysunek~\ref{fig:skoki} pokazuje, że przy
+podobnej długości trasy optymalnej sieci wypadają podobnie: dla tras 8--11 skoków po awarii \wf\ to 60--100\%
+we wszystkich trzech większych sieciach, a dla 17--24 skoków poniżej 30\%. Kdl ma 754 węzły, ale przy krótkich
+trasach ACO radzi sobie w nim dobrze; trudny jest dlatego, że jego trasy są długie (mediana 23,5 skoku). Na wynik
+wpływają razem: długość tras, liczba ślepych odnóg (Kdl ma 74 mosty i 42 liście, mrówka bez cofania w nie wpada)
+i jednorodność wag, która osłabia heurystykę. Na pięciu sieciach nie da się tych czynników rozdzielić.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{14_skalowanie_czas.png}
+\caption{Mediana czasu obliczeń a rozmiar sieci (serwer, jeden proces; dla trzech mniejszych sieci pomiar
+z eksperymentu liczebności kolonii, wariant 20$\times$50 / 10$\times$50).}
+\label{fig:czas-skala}
+\end{figure}
+
+Czas Dijkstry rośnie z rozmiarem sieci szybciej niż czas pełnego budżetu ACO (rys.~\ref{fig:czas-skala}), bo budżet
+ACO jest stały, a koszt konstrukcji zależy od długości tras, nie od całej sieci. Mimo to w Kdl pełny budżet
+referencyjny wciąż trwa 47--87~ms wobec 0,5--1,5~ms Dijkstry, a budżet x4 210--370~ms. Mniejsza krotność nie
+oznacza, że ACO dogania Dijkstrę: przy stałym budżecie jakość ACO w dużych sieciach spada, więc żeby utrzymać
+jakość, trzeba by zwiększać budżet.
+
+\paragraph{Węzły typu hyperedge.} Wyniki zależą od tego, czy w scenariuszu biorą udział węzły hyperedge
+(tabela~\ref{tab:hyperedge}). W Cogentco \wf\ (budżet referencyjny, wszystkie fazy) wynosi 53\% dla wszystkich
+przebiegów, 61\% bez par z hyperedge jako źródłem lub celem, 66\% bez hyperedge na trasie optymalnej i 76\% bez
+żadnego z tych przypadków. W Kdl wyłączenie par z hyperedge na trasie zostawia tylko 14 z 30 par, a \wf\ rośnie
+z 29\% do 41\%. Przedziały są szerokie i podzbiory nie są losowe: pary bez hyperedge mają zwykle krótsze trasy.
+Pokazuje to jednak, że model, w którym wspólne medium jest zwykłym routerem z wymyśloną pozycją, wpływa na wynik.
+Hyperedge łączy wiele lokalizacji jednym ,,węzłem'', co tworzy skróty i gwiazdy o wielu krótkich łączach. Dlatego
+Cogentco i Kdl traktujemy jako rozszerzenie z zastrzeżeniem, a nie jako pełnoprawne dane głównego eksperymentu.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Podzbiór przebiegów} & \multicolumn{2}{c}{\textbf{Cogentco}} & \multicolumn{2}{c}{\textbf{Kdl}} \\
+ & pary & \wf\ & pary & \wf\ \\
+\midrule
+wszystkie & 30 & 52,8 [38,3; 67,7] & 30 & 29,1 [18,0; 41,1] \\
+bez hyperedge jako źródła lub celu & 25 & 60,5 [44,5; 75,4] & 28 & 28,4 [17,5; 40,4] \\
+bez hyperedge na trasie optymalnej & 25 & 66,4 [49,0; 82,9] & 14 & 40,7 [20,8; 60,6] \\
+bez awarii węzła hyperedge lub jego łącza & 30 & 56,5 [42,0; 70,3] & 30 & 28,7 [17,7; 40,8] \\
+bez żadnego z powyższych & 20 & 75,5 [55,4; 92,3] & 14 & 40,7 [20,8; 60,6] \\
+\bottomrule
+\end{tabular}
+\caption{Wrażliwość na węzły hyperedge (budżet referencyjny, wszystkie fazy razem) [\%].}
+\label{tab:hyperedge}
+\end{table}
+
+% =====================================================================
+\section{Wizualizacja}
+% =====================================================================
+
+Demonstrator (\texttt{run\_visualization.py}, pygame) odtwarza krok po kroku jeden przebieg ACO na wybranej sieci:
+przed awarią, w chwili awarii i podczas adaptacji, także dla trzech kolejnych awarii. Każda klatka to jedna iteracja
+prawdziwego \texttt{AntColonyRouteFinder}; przebieg jest zapisywany w całości przed otwarciem okna, a przesuwanie
+mrówek między węzłami to tylko interpolacja ich rzeczywistych ścieżek. Dla par, seedów i ustawień z eksperymentów
+aplikacja sprawdza, że odtworzone trasy są identyczne z oficjalnymi plikami CSV, i wyświetla oficjalnie zmierzone
+czasy; przebiegi o innych ustawieniach są oznaczone jako demonstracja i nie pokazują czasu obliczeń.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{03_adaptacja.png}
+\caption{Adaptacja po awarii łącza (Geant2010). Feromon jest pokazany kolorem i grubością łącza, trasa ACO białą
+linią, optimum Dijkstry niebieską linią przerywaną, trasa sprzed awarii cienką linią przerywaną, awaria czerwonym
+krzyżykiem, mrówki jasnymi punktami.}
+\end{figure}
+
+Panel po prawej oddziela trzy rodzaje ,,czasu'': \textbf{opóźnienie trasy} w modelu sieci (koszt trasy ACO
+i Dijkstry w ms oraz odchylenie od optimum), \textbf{czas obliczeń} z oficjalnego pomiaru (pierwsza trasa,
+trasa do 5\%, trasa końcowa, cały budżet, Dijkstra i ich stosunek) oraz \textbf{tempo animacji} (iteracje na
+sekundę na pasku sterowania), które nie ma związku z czasem obliczeń. Panel pokazuje też liczbę iteracji, mrówek,
+prób konstrukcji trasy i mrówek, które doszły do celu, a nagłówek rozmiar sieci. Wykres zbieżności pokazuje
+odchylenie od optimum w bieżącej fazie w pełnej skali (wcześniejsza wersja ucinała oś na 30\%, przez co duże
+odchylenia wyglądały na mniejsze).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\textwidth]{05_dijkstra_obok_aco.png}\hfill
+\includegraphics[width=0.49\textwidth]{07_brak_trasy.png}
+\caption{Z lewej: panel Dijkstry obok ACO (klawisz D). Z prawej: przebieg, w którym ACO po trzeciej awarii nie
+znalazło trasy w budżecie; jest to liczone jako porażka, a nie jako trasa.}
+\end{figure}
+
+Sterowanie: spacja (start/pauza), strzałki (krok i tempo), F (następna awaria), D (panel Dijkstry),
+Z (przybliżenie), pasek przewijania. Zrzuty w \texttt{analysis/zrzuty/} powstały poleceniem
+\texttt{run\_visualization.py ... --screenshot}, więc można je odtworzyć.
+
+% =====================================================================
+\section{Dyskusja}
+\label{sec:dyskusja}
+% =====================================================================
+
+\subsection{Kiedy, dlaczego i w jakim celu który algorytm}
+
+\textbf{Dijkstra jest korzystniejszy w problemie, który badaliśmy}, czyli przy pełnej wiedzy o grafie, jednym
+addytywnym koszcie i jednym miejscu obliczeń. Zawsze daje optimum, także po awarii, jest deterministyczny,
+nie ma parametrów i jest od kilkudziesięciu do kilkuset razy szybszy niż pełny budżet ACO. W żadnym przebiegu ACO
+nie dało dobrej trasy szybciej. Przewaga rośnie z długością tras: w Kdl ACO przy tym samym budżecie znajduje trasę
+do 5\% od optimum tylko w co trzecim przebiegu. Do przeliczenia trasy po awarii w centralnym kontrolerze, np.\ w sieci
+SDN albo w protokole stanu łącza jak OSPF, rozsądnym wyborem jest więc Dijkstra.
+
+\textbf{ACO może być korzystniejsze w innych problemach}, których nasz eksperyment nie obejmuje:
+\begin{itemize}
+    \item gdy \textbf{nie ma globalnej wiedzy} i decyzje muszą być podejmowane lokalnie w routerach (AntNet,
+          AntHocNet): feromon w tablicach routingu jest wtedy rozproszoną pamięcią, a Dijkstra wymagałby rozgłaszania
+          całej topologii;
+    \item gdy \textbf{koszt zmienia się w czasie} wraz z ruchem, a mrówki mierzą go na bieżąco; ACO naturalnie
+          utrzymuje kilka tras z prawdopodobieństwami i rozkłada ruch;
+    \item gdy problem jest \textbf{NP-trudny} (trasy z kilkoma ograniczeniami QoS, wybór wielu rozłącznych tras,
+          problemy typu komiwojażera), gdzie nie ma szybkiego algorytmu dokładnego i heurystyka, która daje dobre
+          rozwiązanie, jest wartością samą w sobie.
+\end{itemize}
+Nasze wyniki pokazują, że w tych zastosowaniach trzeba się liczyć z kosztem strojenia i z tym, że jakość ACO zależy
+silnie od długości tras.
+
+\subsection{Pojęcia z wykładu w świetle wyników}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{p{3.1cm}X}
+\toprule
+\textbf{Pojęcie} & \textbf{Co zaobserwowaliśmy} \\
+\midrule
+Adaptacja & nastrojone ACO po awarii zwykle wraca do trasy bliskiej optimum, ale nie szybciej niż przeliczenie
+    Dijkstrą; feromon sprzed awarii pomaga (warm $>$ cold w Geant2010, Deltacom, Cogentco, Kdl). \\
+Decentralizacja & w naszej implementacji jej nie ma (scentralizowana symulacja); ACO jest zdecentralizowane tylko
+    w tym sensie, że mrówki podejmują decyzje lokalnie. \\
+Samoorganizacja & dobra trasa wyłania się z lokalnych decyzji i feromonu bez centralnego planu; widać to na
+    wykresach zbieżności i w wizualizacji. \\
+Komunikacja pośrednia & kontrola bez feromonu pokazuje jej wartość: +9 do +16 p.p. w Deltacom, brak efektu w Ans. \\
+Odporność na zakłócenia & po trzech awariach nastrojone ACO wciąż daje dobre trasy w małych sieciach, ale w Deltacom
+    \wf\ spada do 64\% (warm) i 51\% (cold); Dijkstra jest odporny trywialnie, bo liczy od nowa. \\
+Skalowalność & przy stałym budżecie jakość spada wraz z długością tras; czas na konstrukcję rośnie z długością trasy,
+    a nie z rozmiarem całej sieci. \\
+Eksploracja / eksploatacja & najlepsze są ustawienia osłabiające wpływ feromonu (małe $\alpha$, $Q$, $\beta$),
+    czyli więcej eksploracji. \\
+Przedwczesna zbieżność & konfiguracja bazowa zbiega się w 1.--2. iteracji do złej trasy. \\
+Stagnacja & Ans po kolejnych awariach: stary feromon obniża wynik warm o 9 p.p. \\
+Interpretowalność & Dijkstra jest w pełni zrozumiały krok po kroku; stan ACO (mapa feromonu) można pokazać, ale
+    wynik jest losowy i trudniej go wyjaśnić. \\
+Audytowalność & seedy, manifesty ze skrótami kodu i danych oraz kontrola zgodności z CSV pozwalają odtworzyć każdy
+    przebieg ACO; mimo to pojedynczy wynik ACO trzeba oceniać rozkładem, a nie jednym uruchomieniem. \\
+Dobór hiperparametrów & największy efekt w projekcie (48--68 p.p.); wymaga osobnego zbioru par i kosztownego
+    przeszukiwania. \\
+Koszt obliczeniowy & setki razy więcej niż Dijkstra przy pełnym budżecie oraz dodatkowy koszt strojenia. \\
+\bottomrule
+\end{tabularx}
+\caption{Pojęcia z wykładu a wyniki projektu.}
+\end{table}
+
+\subsection{Ograniczenia}
+\label{sec:ograniczenia}
+
+\begin{itemize}
+    \item \textbf{Model sieci}: statyczny koszt geograficzny zamiast pomiaru, bez ruchu, kolejek i przepustowości;
+          w takim modelu Dijkstra jest z definicji optymalny, a mocne strony ACO (adaptacja do obciążenia) nie mają
+          okazji się ujawnić.
+    \item \textbf{Scentralizowana symulacja}: nie badamy kosztu komunikacji ani opóźnień w rozprowadzaniu informacji,
+          które w rozproszonym protokole mogłyby zmienić porównanie.
+    \item \textbf{Brak cofania mrówek}: część prób kończy się w ślepej odnodze; backtracking albo ponowny start
+          zwiększyłby odsetek znalezionych tras, szczególnie w Kdl.
+    \item \textbf{Strojenie}: tylko na trzech mniejszych sieciach i na skończonej siatce; konfiguracja nie jest
+          optimum globalnym, a dla dużych sieci mogłaby być inna.
+    \item \textbf{Liczba sieci}: pięć topologii nie pozwala oddzielić wpływu rozmiaru, długości tras, gęstości
+          i rozkładu wag.
+    \item \textbf{Węzły hyperedge} w Cogentco i Kdl są modelowane jak routery z uzupełnioną pozycją.
+    \item \textbf{Wybór awarii} zawsze z trasy Dijkstry; losowe awarie w dowolnym miejscu sieci zwykle nie
+          zmieniają trasy i byłyby łatwiejsze.
+    \item \textbf{Bez poprawki na wielokrotne porównania}; pojedyncze przedziały blisko zera interpretujemy ostrożnie.
+\end{itemize}
+
+Naturalne rozszerzenia to backtracking mrówek, częściowe osłabianie feromonu po awarii, warianty ACS i MMAS,
+dynamiczny koszt zależny od obciążenia oraz rozproszona wersja z feromonem w węzłach.
+
+% =====================================================================
+\section{Podsumowanie}
+% =====================================================================
+
+Zaimplementowaliśmy Dijkstrę i algorytm mrówkowy (Ant System), symulację awarii łączy i węzłów oraz zestaw
+powtarzalnych eksperymentów na pięciu rzeczywistych topologiach. Najważniejsze wnioski:
+
+\begin{enumerate}
+    \item Dijkstra jest w badanym problemie lepszy pod każdym względem: zawsze optymalny i setki razy szybszy niż
+          pełny budżet ACO. ACO ani razu nie dało dobrej trasy szybciej.
+    \item Jakość ACO zależy przede wszystkim od parametrów. Strojenie podniosło odsetek tras do 5\% od optimum
+          o 48--68 p.p.; najlepsze są ustawienia słabego wpływu feromonu ($\alpha=0{,}5$, $\beta=0{,}5$,
+          $\rho=0{,}1$, $Q=0{,}01$), a parametry silnie na siebie wpływają.
+    \item Nastrojone ACO rozwiązuje małe sieci prawie idealnie, także po awarii; w Deltacom osiąga 77\% przed
+          awarią i 65--70\% po niej, w Kdl przy tym samym budżecie około 21--38\%.
+    \item Feromon pomaga w trudniejszych sieciach (do +16 p.p. względem kolonii bez feromonu), a zachowanie go po
+          awarii daje przewagę, która rośnie przy kolejnych awariach (Deltacom +12,7 p.p. po trzeciej). Zbyt silny
+          lub nieaktualny feromon może jednak szkodzić (konfiguracja bazowa, Ans po trzech awariach).
+    \item Trudność problemu dla ACO zależy głównie od długości trasy optymalnej i struktury sieci, a nie od samej
+          liczby węzłów; więcej konstrukcji tras poprawia wynik proporcjonalnie do kosztu.
+\end{enumerate}
+
+Zgodnie z wynikami ACO nie jest sposobem na szybsze wyznaczanie najkrótszej ścieżki przy pełnej wiedzy o sieci.
+Jego wartość leży w problemach rozproszonych, zmiennych w czasie albo NP-trudnych, a nasz projekt pokazuje
+dokładnie, ile kosztuje ta elastyczność w zadaniu, w którym nie jest potrzebna.
+
+% =====================================================================
+\section{Odtworzenie projektu}
+% =====================================================================
+
+\begin{verbatim}
+python -m venv .venv
+.venv\Scripts\activate           # Linux: source .venv/bin/activate
+pip install -r requirements.txt
+pip install -r requirements-dev.txt
+
+python -m pytest                 # testy
+ruff check .                     # kontrola kodu
+
+python run_experiments.py --quick                       # szybka próba
+python run_experiments.py --only tuning --workers 6     # strojenie
+python run_experiments.py --only multi_failure --workers 6
+python run_experiments.py --only colony --workers 6
+python run_experiments.py --only scaling                # Cogentco i Kdl
+python -m src.experiments.analysis --out analysis       # wykresy i raport
+
+python run_visualization.py Geant2010 --pair 1                  # demonstracja
+python run_visualization.py Geant2010 --pair 1 --failures 3
+python run_visualization.py Deltacom --pair 0 --failure node
+python run_visualization.py Geant2010 --pair 1 --at 1:6 \
+    --screenshot zrzut.png             # zrzut bez okna
+\end{verbatim}
+
+Wyniki surowe trafiają do \texttt{results/} (z częściami i manifestami), wykresy i raport do \texttt{analysis/}.
+Opcja \texttt{--resume} pozwala wznowić przerwany eksperyment bez liczenia gotowych części. Pełny zestaw
+eksperymentów na serwerze z 8 vCPU trwa łącznie nieco ponad 40 minut.
+
+% =====================================================================
+\begin{thebibliography}{99}
+% =====================================================================
+
+\bibitem{deneubourg1990}
+J.-L. Deneubourg, S. Aron, S. Goss, J. M. Pasteels,
+\textit{The self-organizing exploratory pattern of the Argentine ant},
+Journal of Insect Behavior, vol.~3, pp.~159--168, 1990. DOI: 10.1007/BF01417909.
+
+\bibitem{goss1989}
+S. Goss, S. Aron, J.-L. Deneubourg, J. M. Pasteels,
+\textit{Self-organized shortcuts in the Argentine ant},
+Naturwissenschaften, vol.~76, pp.~579--581, 1989. DOI: 10.1007/BF00462870.
+
+\bibitem{dorigo1996}
+M. Dorigo, V. Maniezzo, A. Colorni,
+\textit{Ant system: optimization by a colony of cooperating agents},
+IEEE Transactions on Systems, Man, and Cybernetics, Part B, vol.~26, no.~1, pp.~29--41, 1996.
+DOI: 10.1109/3477.484436.
+
+\bibitem{dorigo1997}
+M. Dorigo, L. M. Gambardella,
+\textit{Ant colony system: a cooperative learning approach to the traveling salesman problem},
+IEEE Transactions on Evolutionary Computation, vol.~1, no.~1, pp.~53--66, 1997. DOI: 10.1109/4235.585892.
+
+\bibitem{stutzle2000}
+T. Stützle, H. H. Hoos,
+\textit{MAX--MIN Ant System},
+Future Generation Computer Systems, vol.~16, no.~8, pp.~889--914, 2000. DOI: 10.1016/S0167-739X(00)00043-1.
+
+\bibitem{dorigo2004}
+M. Dorigo, T. Stützle,
+\textit{Ant Colony Optimization}, MIT Press, 2004.
+
+\bibitem{dorigo2006}
+M. Dorigo, M. Birattari, T. Stützle,
+\textit{Ant colony optimization: artificial ants as a computational intelligence technique},
+IEEE Computational Intelligence Magazine, vol.~1, no.~4, pp.~28--39, 2006. DOI: 10.1109/MCI.2006.329691.
+
+\bibitem{dorigo2019}
+M. Dorigo, T. Stützle,
+\textit{Ant colony optimization: overview and recent advances},
+w: M. Gendreau, J.-Y. Potvin (red.), Handbook of Metaheuristics, wyd.~3, Springer, 2019, pp.~311--351.
+DOI: 10.1007/978-3-319-91086-4\_10.
+
+\bibitem{bonabeau1999}
+E. Bonabeau, M. Dorigo, G. Theraulaz,
+\textit{Swarm Intelligence: From Natural to Artificial Systems}, Oxford University Press, 1999.
+
+\bibitem{schoonderwoerd1997}
+R. Schoonderwoerd, O. Holland, J. Bruten, L. Rothkrantz,
+\textit{Ant-based load balancing in telecommunications networks},
+Adaptive Behavior, vol.~5, no.~2, pp.~169--207, 1997. DOI: 10.1177/105971239700500203.
 
 \bibitem{antnet}
 G. Di Caro, M. Dorigo,
-\textit{AntNet: Distributed Stigmergetic Control for Communications Networks},
-Journal of Artificial Intelligence Research,
-vol. 9, pp. 317--365, 1998.
-
-\bibitem{aco}
-M. Dorigo, M. Birattari, T. Stützle,
-\textit{Ant Colony Optimization: Artificial Ants as a Computational
-Intelligence Technique},
-IEEE Computational Intelligence Magazine,
-vol. 1, no. 4, pp. 28--39, 2006.
-
-\bibitem{fault}
-J. Aguilar, M. A. Labrador,
-\textit{A Fault Tolerant Distributed Routing Algorithm Based on
-Combinatorial Ant Systems},
-in: Advances in Intelligent Computing, ICIC 2005,
-Lecture Notes in Computer Science, vol. 3644,
-pp. 514--523, Springer, 2005.
-DOI: 10.1007/11538059\_54.
+\textit{AntNet: distributed stigmergetic control for communications networks},
+Journal of Artificial Intelligence Research, vol.~9, pp.~317--365, 1998. DOI: 10.1613/jair.530.
 
 \bibitem{anthocnet}
 G. Di Caro, F. Ducatelle, L. M. Gambardella,
-\textit{AntHocNet: An Adaptive Nature-Inspired Algorithm for Routing
-in Mobile Ad Hoc Networks},
-European Transactions on Telecommunications,
-vol. 16, no. 5, pp. 443--455, 2005.
-DOI: 10.1002/ett.1062.
+\textit{AntHocNet: an adaptive nature-inspired algorithm for routing in mobile ad hoc networks},
+European Transactions on Telecommunications, vol.~16, no.~5, pp.~443--455, 2005. DOI: 10.1002/ett.1062.
 
-\bibitem{review}
+\bibitem{aguilar2005}
+J. Aguilar, M. A. Labrador,
+\textit{A fault tolerant distributed routing algorithm based on combinatorial ant systems},
+w: Advances in Intelligent Computing (ICIC 2005), LNCS vol.~3644, Springer, 2005, pp.~514--523.
+DOI: 10.1007/11538059\_54.
+
+\bibitem{zhang2017}
+H. Zhang, X. Wang, P. Memarmoshrefi, D. Hogrefe,
+\textit{A survey of ant colony optimization based routing protocols for mobile ad hoc networks},
+IEEE Access, vol.~5, pp.~24139--24161, 2017. DOI: 10.1109/ACCESS.2017.2762472.
+
+\bibitem{umlauft2022}
 M. Umlauft, W. Elmenreich,
-\textit{Ant Algorithms for Routing in Wireless Multi-Hop Networks},
-in: The Application of Ant Colony Optimization,
-IntechOpen, 2021.
-DOI: 10.5772/intechopen.99682.
+\textit{Ant algorithms for routing in wireless multi-hop networks},
+w: A. Soofastaei (red.), The Application of Ant Colony Optimization, IntechOpen, 2022.
+
+\bibitem{zoo}
+S. Knight, H. X. Nguyen, N. Falkner, R. Bowden, M. Roughan,
+\textit{The Internet Topology Zoo},
+IEEE Journal on Selected Areas in Communications, vol.~29, no.~9, pp.~1765--1775, 2011.
+DOI: 10.1109/JSAC.2011.111002.
+
+\bibitem{dijkstra1959}
+E. W. Dijkstra,
+\textit{A note on two problems in connexion with graphs},
+Numerische Mathematik, vol.~1, pp.~269--271, 1959. DOI: 10.1007/BF01386390.
+
+\bibitem{fredman1987}
+M. L. Fredman, R. E. Tarjan,
+\textit{Fibonacci heaps and their uses in improved network optimization algorithms},
+Journal of the ACM, vol.~34, no.~3, pp.~596--615, 1987. DOI: 10.1145/28869.28874.
+
+\bibitem{efron1993}
+B. Efron, R. J. Tibshirani,
+\textit{An Introduction to the Bootstrap}, Chapman \& Hall, 1993.
+
+\bibitem{networkx}
+A. A. Hagberg, D. A. Schult, P. J. Swart,
+\textit{Exploring network structure, dynamics, and function using NetworkX},
+w: Proceedings of the 7th Python in Science Conference (SciPy 2008), pp.~11--15, 2008.
+
+\bibitem{pandas}
+W. McKinney,
+\textit{Data structures for statistical computing in Python},
+w: Proceedings of the 9th Python in Science Conference (SciPy 2010), pp.~56--61, 2010.
+DOI: 10.25080/Majora-92bf1922-00a.
+
+\bibitem{matplotlib}
+J. D. Hunter,
+\textit{Matplotlib: a 2D graphics environment},
+Computing in Science \& Engineering, vol.~9, no.~3, pp.~90--95, 2007. DOI: 10.1109/MCSE.2007.55.
 
 \end{thebibliography}
 
