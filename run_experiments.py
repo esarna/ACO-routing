@@ -8,6 +8,7 @@
     python run_experiments.py --only multi_failure --workers 6     # trzy kolejne awarie (nastrojone ACO)
     python run_experiments.py --only colony --workers 6            # liczebność kolonii (nastrojone ACO)
     python run_experiments.py --only scaling                       # Cogentco i Kdl (jeden proces)
+    python run_experiments.py --only multiflow_analysis            # wiele przepływów z zapisanych wyników
 """
 import argparse
 import subprocess
@@ -32,6 +33,8 @@ EXPERIMENTS = {
                "liczebność kolonii przed i po awarii, podział stałego budżetu"),
     "scaling": ("aco_scaling", ["aco_scaling_raw.csv"], "większe topologie Cogentco i Kdl, dwa budżety"),
     "analysis": ("analysis", [], "wykresy i raport"),
+    "multiflow": ("multiflow", ["multiflow_raw.csv"], "wiele przepływów: Dijkstra a ACO, MLU i przeciążenia po awarii"),
+    "multiflow_analysis": ("multiflow_analysis", [], "wykresy i raport dla wielu przepływów"),
 }
 
 
