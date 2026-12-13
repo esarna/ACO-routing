@@ -598,7 +598,7 @@ def topology_rows():
 def topology_section(report):
     report.add("## 8. Topologie\n",
                "Wszystkie sieci po przetworzeniu przez `load_topology` (graf prosty, spójny, wagi w ms). "
-               "Cogentco i Kdl są używane tylko w teście skalowalności (punkt 11).\n",
+               "Cogentco i Kdl są używane tylko w teście skalowalności (punkt 12).\n",
                md_table(topology_rows()))
 
 
