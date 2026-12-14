@@ -409,6 +409,39 @@ def test_comparison_dijkstra_starts_at_source_and_finishes(pygame_module):
             assert steps[0] == 0 and steps[-1] == len(phase.optimum.steps) - 1
 
 
+def test_views_draw_graph_with_the_same_sizes_and_zoom(pygame_module, monkeypatch):
+    """Na tym samym prostokącie oba widoki rysują te same węzły i łącza: te same miejsca, promienie i grubości."""
+    from src.visualization import app
+
+    calls = []
+
+    def record(name, size_at):
+        original = getattr(pygame_module.draw, name)
+
+        def wrapper(surface, color, *args, **kwargs):
+            calls.append((name, *args[:size_at]))
+            return original(surface, color, *args, **kwargs)
+        monkeypatch.setattr(pygame_module.draw, name, wrapper)
+
+    record("line", 3)
+    record("aaline", 2)
+    surface = pygame_module.Surface((1280, 800))
+    for args in (("Deltacom", 0, "edge", 3, "warm"), ("Ans", 1, "edge", 1, "warm")):
+        sim = sim_for(*args)
+        main, comparison = app.views(sim, (1280, 800))
+        assert main.zoom == comparison.zoom and main.node_radius() == comparison.node_radius()
+        rect = main.graph_area()
+        assert main.positions(rect) == comparison.positions(rect)
+        for tick in (0, 5, sim.phase_start(1) - 1):      # przed awarią (trasę sprzed awarii ma tylko porównanie)
+            drawn = []
+            for view in (main, comparison):
+                calls.clear()
+                view.draw_aco(surface, rect, tick, None)
+                view.draw_dijkstra_graph(surface, rect, tick)
+                drawn.append(list(calls))
+            assert drawn[0] and drawn[0] == drawn[1]
+
+
 def test_p_key_switches_view_in_window(pygame_module, monkeypatch):
     """Pętla okna: P przełącza widok i zachowuje miejsce w przebiegu."""
     from src.visualization import app, comparison
@@ -418,13 +451,16 @@ def test_p_key_switches_view_in_window(pygame_module, monkeypatch):
     monkeypatch.setattr(app.Renderer, "draw", lambda self, s, p, m: (seen.append(("main", p.index)), main_draw(self, s, p, m)))
     monkeypatch.setattr(comparison.ComparisonRenderer, "draw",
                         lambda self, s, p, m: (seen.append(("comparison", p.index)), comparison_draw(self, s, p, m)))
+    zooms = []
+    monkeypatch.setattr(app.Renderer, "time_note", lambda self: zooms.append(self.zoom) or "")
     key = lambda k: [pygame_module.event.Event(pygame_module.KEYDOWN, key=k, mod=0)]  # noqa: E731
-    batches = iter([key(pygame_module.K_f), key(pygame_module.K_p), key(pygame_module.K_p), key(pygame_module.K_ESCAPE)])
+    batches = iter([key(pygame_module.K_f) + key(pygame_module.K_z), key(pygame_module.K_p), key(pygame_module.K_p), key(pygame_module.K_ESCAPE)])
     monkeypatch.setattr(pygame_module.event, "get", lambda: next(batches))
     sim = sim_for("Ans", 0)
     app.run(sim)
     start = sim.phase_start(1)
     assert seen[:3] == [("main", start), ("comparison", start), ("main", start)]
+    assert len(set(zooms)) == 1                        # przybliżenie zmienione klawiszem Z zostaje po P
 
 
 def demo_commands():

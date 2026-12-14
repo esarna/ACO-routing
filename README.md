@@ -127,7 +127,8 @@ python run_visualization.py Geant2010 --pair 1 --at 1:6 --screenshot zrzut.png  
 
 Klawisz P (albo start z `--comparison`) przełącza na widok porównania: kolejne kroki Dijkstry i mrówki ACO
 w dwóch panelach obok siebie, a pod nimi koszt trasy we wszystkich fazach i ta sama tabela statystyk. To ten
-sam przebieg i to samo miejsce na osi czasu. Jeden krok Dijkstry przypada na jedną iterację ACO (gdy kroków
+sam przebieg, to samo miejsce na osi czasu i to samo przybliżenie. Wymiary węzłów i łączy są wspólne dla obu
+widoków (stałe na początku `app.py`). Jeden krok Dijkstry przypada na jedną iterację ACO (gdy kroków
 jest więcej niż iteracji, są rozłożone na całą fazę), więc animacja nie porównuje czasu obliczeń.
 
 `--at FAZA[:ITERACJA]` wybiera klatkę zrzutu, `--dijkstra` dokłada panel Dijkstry, `--comparison` zapisuje widok

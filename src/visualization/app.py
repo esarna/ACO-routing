@@ -43,6 +43,13 @@ MIN_TRAIL = 0.03                         # ślad słabszy niż 3% maksimum w faz
 ZOOM_CONTEXT, ZOOM_MAX = 0.45, 3.0         # przybliżenie: co najmniej 45% sieci w każdym wymiarze, najwyżej 3x
 ZOOM_BELOW = 0.2                         # przybliżenie na starcie, gdy obszar tras < 20% obszaru sieci (klawisz Z)
 
+# wymiary w pikselach przy oknie 1280x800, wspólne dla widoku głównego i porównania
+NODE_R, NODE_R_LARGE = 4, 3              # promień węzła; mniejszy w sieciach powyżej LARGE_NETWORK węzłów
+LARGE_NETWORK = 60
+ROUTE_W = 5                              # trasa ACO i Dijkstry
+TREE_W = 3                               # drzewo ścieżek Dijkstry
+CHECK_W = 2                              # łącza sprawdzane w bieżącym kroku
+
 
 class Fonts:
     def __init__(self, scale):
@@ -102,12 +109,12 @@ def offset(a, b, distance):
 def thick(surface, color, a, b, width):
     pygame.draw.line(surface, color, a, b, width)
     for p in (a, b):
-        pygame.draw.circle(surface, color, p, width / 2)
+        pygame.draw.aacircle(surface, color, p, width / 2)
 
 
 def cross(surface, center, size=8, color=FAIL, width=4):
     x, y = center
-    pygame.draw.circle(surface, PAGE, center, size + 5)
+    pygame.draw.aacircle(surface, PAGE, center, size + 5)
     pygame.draw.line(surface, color, (x - size, y - size), (x + size, y + size), width)
     pygame.draw.line(surface, color, (x - size, y + size), (x + size, y - size), width)
 
@@ -376,11 +383,16 @@ class ControlBar:
 
 # rysowanie
 class Renderer:
+    # kolory przebiegu Dijkstry; widok porównania ma własne, reszta rysowania jest wspólna
+    TREE, CHECK, DIJKSTRA_ROUTE = DIJKSTRA_SOFT, DIJKSTRA, DIJKSTRA
+    CURRENT, VISITED, FRONTIER, UNVISITED = INK, DIJKSTRA, (120, 165, 225), (180, 180, 186)
+
     def __init__(self, sim, size=DEFAULT_SIZE, official=None):
         self.sim = sim
         self.layout = Layout(size)
         self.fonts = Fonts(self.layout.scale)
         self.official = official or describe(sim)
+        self.label_font, self.badge_font = self.fonts.text, self.fonts.badge   # napisy na grafie
         self.controls = ControlBar(self.layout.controls, self.fonts, self.layout.scale)
         self._label_sides = {}
         self.split = False
@@ -447,7 +459,7 @@ class Renderer:
             if self.sim.n_failures > 1:
                 self.failure_badge(surface, mid, number, placed)
         for number, node in enumerate(phase.failed_nodes, start=1):
-            pygame.draw.circle(surface, FAIL, pos[node], round(13 * s), max(2, round(3 * s)))
+            pygame.draw.aacircle(surface, FAIL, pos[node], round(13 * s), max(2, round(3 * s)))
             cross(surface, pos[node], round(8 * s))
 
     def failure_point(self, a, b, edge):
@@ -464,7 +476,7 @@ class Renderer:
     def failure_badge(self, surface, mid, number, placed):
         """Numer awarii przy krzyżyku; przesuwany, gdy nachodzi na wcześniejszy numer."""
         s = self.layout.scale
-        image = self.fonts.badge.render(str(number), True, INK)
+        image = self.badge_font.render(str(number), True, INK)
         rect = image.get_rect().inflate(round(10 * s), round(4 * s))
         for dx, dy in ((14, -26), (14, 10), (-34, -26), (-34, 10), (14, -48), (-34, -48)):
             rect.topleft = (mid[0] + dx * s, mid[1] + dy * s)
@@ -492,7 +504,7 @@ class Renderer:
             p, q = offset(pos[a], pos[b], 6 * s)
             dashed(surface, DIJKSTRA, p, q, max(2, round(3 * s)), round(10 * s), round(6 * s))
 
-    def draw_route(self, surface, pos, path, color=ROUTE, width=5):
+    def draw_route(self, surface, pos, path, color=ROUTE, width=ROUTE_W):
         s = self.layout.scale
         for a, b in path_edges(path):
             thick(surface, PAGE, pos[a], pos[b], round((width + 4) * s))
@@ -525,19 +537,23 @@ class Renderer:
                     head = (a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac)
                     pygame.draw.line(self.overlay, (*ANT, 170), a, head, max(1, round(2 * s)))
                 alpha = 255 if reached or whole < hops else 120
-                pygame.draw.circle(self.overlay, (*PAGE, alpha), head, max(3, round(6 * s)))
-                pygame.draw.circle(self.overlay, (*ANT, alpha), head, max(2, round(4.5 * s)))
+                pygame.draw.aacircle(self.overlay, (*PAGE, alpha), head, max(3, round(6 * s)))
+                pygame.draw.aacircle(self.overlay, (*ANT, alpha), head, max(2, round(4.5 * s)))
         surface.blit(self.overlay, (0, 0))
 
-    def draw_nodes(self, surface, pos, phase, highlight=None):
-        s = self.layout.scale
-        r = max(2, round((3 if len(self.sim.graph) > 60 else 4) * s))
-        dead = set(phase.failed_nodes)
-        for n in self.sim.graph:
-            if n in (self.sim.source, self.sim.target) or n in dead:
-                continue
-            color = highlight(n) if highlight else NODE
-            pygame.draw.circle(surface, color, pos[n], r)
+    def node_radius(self):
+        return max(2, round((NODE_R_LARGE if len(self.sim.graph) > LARGE_NETWORK else NODE_R) * self.layout.scale))
+
+    def draw_node(self, surface, center, color):
+        pygame.draw.aacircle(surface, color, center, self.node_radius())
+
+    def draw_frontier_node(self, surface, center):
+        self.draw_node(surface, center, self.FRONTIER)
+
+    def inner_nodes(self, phase):
+        """Działające węzły poza S i T, które mają własne oznaczenia."""
+        return [n for n in self.sim.graph
+                if n not in (self.sim.source, self.sim.target) and n not in phase.failed_nodes]
 
     def endpoint_box(self, pos, rect, node, image):
         """Miejsce etykiety S/T: ta sama strona we wszystkich fazach, z dala od awarii i innych węzłów."""
@@ -575,10 +591,10 @@ class Renderer:
         s = self.layout.scale
         for node, tag in ((self.sim.source, "S"), (self.sim.target, "T")):
             p = pos[node]
-            pygame.draw.circle(surface, PAGE, p, round(15 * s))
-            pygame.draw.circle(surface, INK, p, round(12 * s))
-            text(surface, self.fonts.badge, tag, p, PAGE, "center")
-            image = self.fonts.text.render(self.label(node), True, INK)
+            pygame.draw.aacircle(surface, PAGE, p, round(15 * s))
+            pygame.draw.aacircle(surface, INK, p, round(12 * s))
+            text(surface, self.badge_font, tag, p, PAGE, "center")
+            image = self.label_font.render(self.label(node), True, INK)
             box = image.get_rect().inflate(round(12 * s), round(4 * s))
             side, gap = self.endpoint_box(pos, rect, node, image), 18 * s
             if side == "right":
@@ -607,7 +623,8 @@ class Renderer:
             self.draw_previous(surface, pos, sim.phases[phase_index - 1].final.best_path)
         self.draw_optimum(surface, pos, phase.optimum.path)
         self.draw_route(surface, pos, frame.best_path)
-        self.draw_nodes(surface, pos, phase)
+        for n in self.inner_nodes(phase):
+            self.draw_node(surface, pos[n], NODE)
         # mrówki na wierzchu, żeby było je widać także na trasie ACO
         if progress is not None:
             self.draw_ants(surface, pos, phase.frames[iteration + 1].walks, progress)
@@ -623,41 +640,52 @@ class Renderer:
             surface.blit(image, image.get_rect(center=box.center))
 
     def dijkstra_step(self, phase, iteration):
-        steps = phase.optimum.steps
-        return round(iteration / max(phase.iterations, 1) * (len(steps) - 1))
+        """Jeden krok na iterację ACO. Gdy kroków jest więcej niż iteracji, są rozłożone na całą fazę."""
+        last = len(phase.optimum.steps) - 1
+        return min(iteration, last) if last <= phase.iterations else round(iteration / phase.iterations * last)
 
-    def draw_dijkstra(self, surface, rect, tick):
+    def draw_dijkstra_previous(self, surface, pos, path):
+        """Trasa Dijkstry sprzed awarii: tylko w widoku porównania."""
+
+    def draw_dijkstra_graph(self, surface, rect, tick):
+        """Sieć z bieżącym krokiem Dijkstry. Zwraca (numer kroku, krok, czy koniec)."""
         sim = self.sim
         phase_index, iteration = sim.ticks[tick]
         phase = sim.phases[phase_index]
         pos = self.positions(rect)
-        surface.set_clip(rect)
+        s = self.layout.scale
         index = self.dijkstra_step(phase, iteration)
         step = phase.optimum.steps[index]
         done = index == len(phase.optimum.steps) - 1
+        surface.set_clip(rect)
         self.draw_base(surface, pos, phase)
-        s = self.layout.scale
+        if phase_index > 0:
+            self.draw_dijkstra_previous(surface, pos, sim.phases[phase_index - 1].optimum.path)
         for a, b in step.tree:
-            pygame.draw.line(surface, DIJKSTRA_SOFT, pos[a], pos[b], max(2, round(3 * s)))
+            thick(surface, self.TREE, pos[a], pos[b], max(2, round(TREE_W * s)))
         if done:
-            self.draw_route(surface, pos, phase.optimum.path, DIJKSTRA, 4)
+            self.draw_route(surface, pos, phase.optimum.path, self.DIJKSTRA_ROUTE)
         else:
             for a, b in step.checked:
-                pygame.draw.line(surface, DIJKSTRA, pos[a], pos[b], max(2, round(2 * s)))
-
-        def color(n):
+                thick(surface, self.CHECK, pos[a], pos[b], max(2, round(CHECK_W * s)))
+        for n in self.inner_nodes(phase):
             if n == step.current and not done:
-                return INK
-            if n in step.visited:
-                return DIJKSTRA
-            if n in step.frontier:
-                return (120, 165, 225)
-            return (180, 180, 186)
-        self.draw_nodes(surface, pos, phase, color)
+                self.draw_node(surface, pos[n], self.CURRENT)
+            elif n in step.visited:
+                self.draw_node(surface, pos[n], self.VISITED)
+            elif n in step.frontier:
+                self.draw_frontier_node(surface, pos[n])
+            else:
+                self.draw_node(surface, pos[n], self.UNVISITED)
         self.draw_failures(surface, pos, phase)
         self.draw_endpoints(surface, pos, rect)
         surface.set_clip(None)
-        caption = (f"Dijkstra: krok {index} z {len(phase.optimum.steps) - 1}"
+        return index, step, done
+
+    def draw_dijkstra(self, surface, rect, tick):
+        index, step, done = self.draw_dijkstra_graph(surface, rect, tick)
+        steps = self.sim.phases[self.sim.ticks[tick][0]].optimum.steps
+        caption = (f"Dijkstra: krok {index} z {len(steps) - 1}"
                    + (f" · z kolejki: {self.label(step.current)}" if step.current is not None and not done else "")
                    + (" · optimum wyznaczone" if done else ""))
         text(surface, self.fonts.small, caption, (rect.x + 12, rect.bottom - 6), INK2, "bottomleft")
@@ -681,14 +709,14 @@ class Renderer:
         for kind, label in items:
             if kind == "ant":
                 pygame.draw.line(surface, lerp(ANT, SURFACE, 0.6), (x, y), (x + w - 8, y), max(1, round(2 * s)))
-                pygame.draw.circle(surface, ANT, (x + w - 6, y), max(2, round(3.5 * s)))
+                pygame.draw.aacircle(surface, ANT, (x + w - 6, y), max(2, round(3.5 * s)))
             elif kind == "ramp":
                 for i in range(w + 12):
                     pygame.draw.line(surface, lerp(PHEROMONE_LOW, PHEROMONE_HIGH, i / (w + 11)),
                                      (x + i, y - 5 * s), (x + i, y + 5 * s))
                 x += 12
             elif kind == "route":
-                thick(surface, ROUTE, (x, y), (x + w, y), round(5 * s))
+                thick(surface, ROUTE, (x, y), (x + w, y), round(ROUTE_W * s))
             elif kind == "opt":
                 dashed(surface, DIJKSTRA, (x, y), (x + w, y), max(2, round(3 * s)), round(8 * s), round(4 * s))
             elif kind == "prev":
@@ -838,7 +866,8 @@ class Renderer:
                 points.append((to_x(f.iteration), points[-1][1]))
             points.append((to_x(f.iteration), y))
         if not points and iteration > 0:
-            text(surface, self.fonts.small, "ACO bez trasy w tej fazie", plot.center, INK3, "center")
+            text(surface, self.fonts.small, "ACO bez trasy w tej fazie",
+                 (plot.centerx, plot.y + plot.height / 4), INK3, "center")   # z dala od linii 5%
         if len(points) == 1:
             pygame.draw.circle(surface, ACO, points[0], round(3 * s))
         elif points:
@@ -968,7 +997,7 @@ def run(sim, size=DEFAULT_SIZE, speed=None, play=False, comparison=False):
     pygame.init()
     screen = pygame.display.set_mode(size)
     pygame.display.set_caption(f"ACO: {sim.topology}")
-    both = views(sim, size)
+    both = views(sim, size)        # wspólny Player i przybliżenie, więc P zmienia tylko układ
     renderer = both[1 if comparison else 0]
     player = Player(sim)
     player.playing = play
@@ -984,7 +1013,9 @@ def run(sim, size=DEFAULT_SIZE, speed=None, play=False, comparison=False):
             if event.type == pygame.QUIT or (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
                 running = False
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_p:
-                renderer = both[1 - both.index(renderer)]
+                other = both[1 - both.index(renderer)]
+                other.zoom = renderer.zoom
+                renderer = other
                 dragging = False
             elif event.type == pygame.KEYDOWN:
                 handle_key(player, renderer, event.key, event.mod)

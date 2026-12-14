@@ -1,11 +1,11 @@
 """Widok porównania: Dijkstra (lewo) i ACO (prawo) obok siebie, pod nimi wykres kosztu i tabela.
 
-Układ i styl z pierwszej wersji wizualizacji. Panel z mrówkami, tabela i dane są te same co w widoku
-głównym (app.Renderer). Klawisz P przełącza widoki w trakcie przebiegu.
+Układ i kolory z pierwszej wersji wizualizacji. Węzły, łącza, etykiety, tabela i dane są rysowane tym samym
+kodem co w widoku głównym (app.Renderer), więc mają te same wymiary. Klawisz P przełącza widoki w trakcie przebiegu.
 """
 import pygame
 
-from src.visualization.app import ControlBar, Renderer, cross, dashed, path_edges, text
+from src.visualization.app import CHECK_W, ROUTE_W, TREE_W, ControlBar, Renderer, cross, dashed, text, thick
 
 BG = (250, 250, 249)
 BORDER = (228, 228, 231)
@@ -30,7 +30,6 @@ class ComparisonFonts:
         self.title = pygame.font.SysFont(family, size(17), bold=True)
         self.text = pygame.font.SysFont(family, size(15))
         self.small = pygame.font.SysFont(family, size(13))
-        self.badge = pygame.font.SysFont(family, size(14), bold=True)
 
 
 class ComparisonBar(ControlBar):
@@ -75,9 +74,11 @@ class ComparisonBar(ControlBar):
 
 
 class ComparisonRenderer(Renderer):
+    DIJKSTRA_ROUTE = ROUTE
+    TREE, CHECK, CURRENT, VISITED, UNVISITED = TREE, CHECK, CHECK, NODE, UNVISITED
+
     def __init__(self, sim, size, official=None):
         super().__init__(sim, size, official)
-        self.zoom = False                        # na starcie cała sieć, Z przybliża
         s = self.layout.scale
         px = lambda value: round(value * s)  # noqa: E731
         self.fonts = ComparisonFonts(s)
@@ -116,53 +117,19 @@ class ComparisonRenderer(Renderer):
         return panel.x + round(14 * s), top + round(17 * s), round(21 * s)
 
     # Dijkstra
-    def dijkstra_step(self, phase, iteration):
-        """Jeden krok na iterację ACO. Gdy kroków jest więcej niż iteracji, są rozłożone na całą fazę."""
-        last = len(phase.optimum.steps) - 1
-        return min(iteration, last) if last <= phase.iterations else super().dijkstra_step(phase, iteration)
+    def draw_frontier_node(self, surface, center):
+        r = self.node_radius()
+        self.draw_node(surface, center, WHITE)
+        pygame.draw.aacircle(surface, CHECK, center, r, max(1, r // 2))
 
-    def ring(self, surface, center, r):
-        pygame.draw.aacircle(surface, WHITE, center, r)
-        pygame.draw.aacircle(surface, CHECK, center, r, 2)
+    def draw_dijkstra_previous(self, surface, pos, path):
+        self.draw_route(surface, pos, path, OLD_ROUTE)
 
     def draw_dijkstra(self, surface, rect, tick):
-        sim, s = self.sim, self.layout.scale
-        phase_index, iteration = sim.ticks[tick]
+        sim = self.sim
+        phase_index = sim.ticks[tick][0]
         phase = sim.phases[phase_index]
-        index, last = self.dijkstra_step(phase, iteration), len(phase.optimum.steps) - 1
-        step, done = phase.optimum.steps[index], index == last
-        area = self.graph_rect(rect)
-        pos = self.positions(area)
-
-        def lines(edges, color, width):
-            for a, b in edges:
-                pygame.draw.line(surface, color, pos[a], pos[b], max(1, round(width * s)))
-
-        surface.set_clip(area)
-        self.draw_base(surface, pos, phase)
-        if phase_index > 0:
-            lines(path_edges(sim.phases[phase_index - 1].optimum.path), OLD_ROUTE, 7)
-        lines(step.tree, TREE, 3)
-        if done:
-            lines(path_edges(phase.optimum.path), ROUTE, 4)
-        else:
-            lines(step.checked, CHECK, 2)
-        r = max(3, round((3 if len(sim.graph) > 60 else 4) * s))
-        for n in sim.graph:
-            if n in (sim.source, sim.target) or n in phase.failed_nodes:
-                continue
-            if n == step.current and not done:
-                pygame.draw.aacircle(surface, CHECK, pos[n], r + 1)
-            elif n in step.visited:
-                pygame.draw.aacircle(surface, NODE, pos[n], r)
-            elif n in step.frontier:
-                self.ring(surface, pos[n], r)
-            else:
-                pygame.draw.aacircle(surface, UNVISITED, pos[n], r)
-        self.draw_failures(surface, pos, phase)
-        self.draw_endpoints(surface, pos, area)
-        surface.set_clip(None)
-
+        index, step, done = self.draw_dijkstra_graph(surface, self.graph_rect(rect), tick)
         if step.current is None:
             detail = f"start: w kolejce tylko źródło {self.label(sim.source)}"
         elif done:
@@ -170,30 +137,34 @@ class ComparisonRenderer(Renderer):
         else:
             detail = (f"z kolejki zdjęty {self.label(step.current)} (odległość {step.distance:.2f} ms), "
                       f"sprawdzone łącza: {len(step.checked)}")
-        self.card(surface, rect, "Dijkstra", f"{self.phase_name(phase_index).lower()}, krok {index}/{last}", detail)
+        self.card(surface, rect, "Dijkstra", f"{self.phase_name(phase_index).lower()}, "
+                                             f"krok {index}/{len(phase.optimum.steps) - 1}", detail)
         self.dijkstra_legend(surface, rect)
 
     def dijkstra_legend(self, surface, rect):
+        """Symbole w tych samych wymiarach co na grafie i w legendzie ACO."""
         s = self.layout.scale
         x0, y, line = self.legend_line(surface, rect)
-        rows = [[("node", NODE, "odwiedzony"), ("ring", CHECK, "w kolejce"), ("node", CHECK, "bieżący"),
+        rows = [[("node", NODE, "odwiedzony"), ("frontier", CHECK, "w kolejce"), ("node", CHECK, "bieżący"),
                  ("node", UNVISITED, "nieodwiedzony")],
-                [(2, CHECK, "sprawdzane łącza"), (3, TREE, "drzewo ścieżek"), (4, ROUTE, "trasa")]]
+                [(CHECK_W, CHECK, "sprawdzane łącza"), (TREE_W, TREE, "drzewo ścieżek"), (ROUTE_W, ROUTE, "trasa")]]
         if len(self.sim.phases) > 1:
-            rows[1] += [(7, OLD_ROUTE, "trasa sprzed awarii"), ("cross", FAIL, "awaria")]
+            rows[0].append(("cross", FAIL, "awaria"))
+            rows[1].append((ROUTE_W, OLD_ROUTE, "trasa sprzed awarii"))
         for row in rows:
             x = x0
             for kind, color, label in row:
-                center = (x + 9 * s, y)
-                if kind == "ring":
-                    self.ring(surface, center, round(4 * s))
-                elif kind == "cross":
-                    cross(surface, center, round(5 * s), width=round(3 * s))
+                w = round((12 if kind in ("node", "frontier") else 28) * s)
+                center = (x + w / 2, y)
+                if kind == "frontier":
+                    self.draw_frontier_node(surface, center)
                 elif kind == "node":
-                    pygame.draw.aacircle(surface, color, center, round(4 * s))
+                    self.draw_node(surface, center, color)
+                elif kind == "cross":
+                    cross(surface, center, round(6 * s))
                 else:
-                    pygame.draw.line(surface, color, (x, y), (x + 18 * s, y), round(kind * s))
-                x = text(surface, self.fonts.small, label, (x + 24 * s, y), MUTED, "midleft").right + round(16 * s)
+                    thick(surface, color, (x, y), (x + w, y), round(kind * s))
+                x = text(surface, self.fonts.small, label, (x + w + 8 * s, y), MUTED, "midleft").right + round(20 * s)
             y += line
 
     # ACO: rysunek z widoku głównego w ramce porównania

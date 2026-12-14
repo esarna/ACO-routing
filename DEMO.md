@@ -131,3 +131,18 @@ python run_visualization.py Geant2010 --pair 1 --failures 3 --variant cold
 - Czas Dijkstry w fazie 0 przebiegów z trzema awariami był mierzony na `restricted_view` bez uszkodzeń (dlatego jest
   około 2× większy niż w pomiarze pojedynczej awarii). Grafy po awarii to `restricted_view` w obu
   algorytmach, a na zwykłej kopii grafu oba działają szybciej.
+
+## Zrzuty do dokumentacji
+
+Tak powstały pliki w `analysis/zrzuty/`. Trasy i iteracje są zawsze takie same, a czasy w tabeli zależą od komputera,
+jeśli w `results/` nie ma plików z oficjalnym pomiarem.
+
+```
+python run_visualization.py Geant2010 --pair 1 --at 0:3 --size 1600x900 --screenshot analysis/zrzuty/01_eksploracja.png
+python run_visualization.py Geant2010 --pair 1 --at 1:0 --size 1600x900 --screenshot analysis/zrzuty/02_awaria.png
+python run_visualization.py Geant2010 --pair 1 --at 1:6 --size 1600x900 --screenshot analysis/zrzuty/03_adaptacja.png
+python run_visualization.py Geant2010 --pair 1 --failures 3 --at 3 --size 1600x900 --screenshot analysis/zrzuty/04_trzy_awarie.png
+python run_visualization.py Geant2010 --pair 1 --at 1:4 --dijkstra --size 1600x900 --screenshot analysis/zrzuty/05_dijkstra_obok_aco.png
+python run_visualization.py Deltacom --failure node --at 1:20 --size 1600x900 --screenshot analysis/zrzuty/06_deltacom_awaria_wezla.png
+python run_visualization.py Geant2010 --pair 22 --seed 4 --failures 3 --variant cold --at 3 --size 1600x900 --screenshot analysis/zrzuty/07_brak_trasy.png
+```

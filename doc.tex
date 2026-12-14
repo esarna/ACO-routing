@@ -1067,7 +1067,8 @@ przed awarią, w chwili awarii i podczas adaptacji, także dla trzech kolejnych 
 prawdziwego \texttt{AntColonyRouteFinder}; przebieg jest zapisywany w całości przed otwarciem okna, a przesuwanie
 mrówek między węzłami to tylko interpolacja ich rzeczywistych ścieżek. Dla par, seedów i ustawień z eksperymentów
 aplikacja sprawdza, że odtworzone trasy są identyczne z oficjalnymi plikami CSV, a czasy w tabeli pochodzą
-z oficjalnego pomiaru; przy innych ustawieniach kolumny czasu są puste. Interfejs jest celowo prosty: graf zajmuje
+z oficjalnego pomiaru. Gdy plików z pomiarem nie ma albo ustawienia są inne, aplikacja przed otwarciem okna powtarza
+ten sam przebieg bez rysowania i mierzy czas na bieżącym komputerze; źródło czasów jest podane na ekranie. Interfejs jest celowo prosty: graf zajmuje
 większość okna, a obok są tylko wyniki potrzebne do porównania.
 
 \begin{figure}[H]
@@ -1081,7 +1082,8 @@ krzyżykiem, mrówki fioletowymi punktami.}
 Panel po prawej pokazuje bieżącą fazę i iterację, koszt (opóźnienie w modelu sieci) najlepszej trasy ACO
 i trasy Dijkstry, odchylenie ACO od optimum oraz wykres zbieżności w pełnej skali. Tabela statystyk pod grafem
 zestawia każdą fazę: koszt, liczbę skoków i czas Dijkstry oraz koszt, odchylenie, liczbę skoków, iterację
-znalezienia trasy i czas do niej dla ACO. \textbf{Czas obliczeń} w tabeli to oficjalny pomiar, a nie
+znalezienia trasy i czas do niej dla ACO. \textbf{Czas obliczeń} w tabeli (na zrzutach
+w tym rozdziale zmierzony lokalnie, więc tylko poglądowy) to pomiar samych algorytmów, a nie
 \textbf{tempo animacji} (iteracje na sekundę na pasku sterowania), które nie ma z nim związku.
 
 \begin{figure}[H]
@@ -1093,7 +1095,7 @@ znalazło trasy w budżecie; jest to liczone jako porażka, a nie jako trasa.}
 \end{figure}
 
 Sterowanie: spacja (start/pauza), strzałki (krok i tempo), F (następna awaria), D (panel Dijkstry),
-Z (przybliżenie), pasek przewijania. Zrzuty w \texttt{analysis/zrzuty/} powstały poleceniem
+P (widok porównania), Z (przybliżenie), pasek przewijania. Zrzuty w \texttt{analysis/zrzuty/} powstały poleceniem
 \texttt{run\_visualization.py ... --screenshot}, więc można je odtworzyć.
 
 % =====================================================================
