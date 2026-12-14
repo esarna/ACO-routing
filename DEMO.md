@@ -31,9 +31,10 @@ warunek danego zjawiska. Nie wybierano przypadków najkorzystniejszych dla ACO.
 Opcje: `--size 1600x900` (rozmiar okna), `--speed 8` (tempo startowe), `--play` (start od razu),
 `--comparison` (start w widoku porównania).
 
-**Co jest na ekranie:** jasne kropki i cienkie linie to rzeczywiste ścieżki mrówek z bieżącej iteracji. Ruch
+**Co jest na ekranie:** fioletowe kropki i cienkie linie to rzeczywiste ścieżki mrówek z bieżącej iteracji. Ruch
 między węzłami to tylko interpolacja zapisanej ścieżki. Bursztynowe łącza to feromon zostawiony przez mrówki
-(grubiej i jaśniej = więcej, skala względna w fazie). Biała linia to najlepsza trasa ACO w tej fazie,
+(grubiej i ciemniej = więcej, skala względna w fazie); na trasie ACO wystaje spod niej po obu stronach.
+Czarna linia to najlepsza trasa ACO w tej fazie,
 niebieska przerywana (odsunięta obok) to optimum Dijkstry, kropkowana to trasa ACO sprzed awarii, a czerwony
 krzyżyk to awaria. Liczby w ms po prawej to **opóźnienie trasy** (model sieci). **Czas obliczeń** pochodzi
 z oficjalnego pomiaru (serwer, jeden proces), a gdy brakuje jego plików, z pomiaru na tym komputerze. Czas animacji nie jest czasem obliczeń.

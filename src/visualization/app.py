@@ -49,6 +49,8 @@ LARGE_NETWORK = 60
 ROUTE_W = 5                              # trasa ACO i Dijkstry
 TREE_W = 3                               # drzewo ścieżek Dijkstry
 CHECK_W = 2                              # łącza sprawdzane w bieżącym kroku
+TRAIL_W_MIN, TRAIL_W_MAX = 2, 14         # ślad feromonu; najsilniejszy wystaje spod trasy ACO po obu stronach
+OPTIMUM_OFFSET = 10                      # odsunięcie optimum Dijkstry od łącza, poza najgrubszy ślad
 
 
 class Fonts:
@@ -110,6 +112,12 @@ def thick(surface, color, a, b, width):
     pygame.draw.line(surface, color, a, b, width)
     for p in (a, b):
         pygame.draw.aacircle(surface, color, p, width / 2)
+
+
+def trail_style(t):
+    """Kolor i grubość śladu feromonu dla t = 0..1 (1: najsilniejszy ślad w fazie), na grafie i w legendzie."""
+    level = t ** 0.6
+    return lerp(PHEROMONE_LOW, PHEROMONE_HIGH, level), TRAIL_W_MIN + (TRAIL_W_MAX - TRAIL_W_MIN) * level
 
 
 def cross(surface, center, size=8, color=FAIL, width=4):
@@ -495,19 +503,20 @@ class Renderer:
             if t < MIN_TRAIL:
                 continue
             u, v = tuple(edge)
-            thick(surface, lerp(PHEROMONE_LOW, PHEROMONE_HIGH, t ** 0.6), pos[u], pos[v],
-                  max(2, round((2 + 6 * t) * s)))
+            color, width = trail_style(t)
+            thick(surface, color, pos[u], pos[v], max(2, round(width * s)))
 
     def draw_optimum(self, surface, pos, path):
         s = self.layout.scale
         for a, b in path_edges(path):
-            p, q = offset(pos[a], pos[b], 6 * s)
+            p, q = offset(pos[a], pos[b], OPTIMUM_OFFSET * s)
             dashed(surface, DIJKSTRA, p, q, max(2, round(3 * s)), round(10 * s), round(6 * s))
 
-    def draw_route(self, surface, pos, path, color=ROUTE, width=ROUTE_W):
+    def draw_route(self, surface, pos, path, color=ROUTE, width=ROUTE_W, outline=True):
         s = self.layout.scale
-        for a, b in path_edges(path):
-            thick(surface, PAGE, pos[a], pos[b], round((width + 4) * s))
+        if outline:
+            for a, b in path_edges(path):
+                thick(surface, PAGE, pos[a], pos[b], round((width + 4) * s))
         for a, b in path_edges(path):
             thick(surface, color, pos[a], pos[b], round(width * s))
 
@@ -622,7 +631,7 @@ class Renderer:
         if phase_index > 0:
             self.draw_previous(surface, pos, sim.phases[phase_index - 1].final.best_path)
         self.draw_optimum(surface, pos, phase.optimum.path)
-        self.draw_route(surface, pos, frame.best_path)
+        self.draw_route(surface, pos, frame.best_path, outline=False)     # obwódka zakryłaby feromon
         for n in self.inner_nodes(phase):
             self.draw_node(surface, pos[n], NODE)
         # mrówki na wierzchu, żeby było je widać także na trasie ACO
@@ -712,8 +721,8 @@ class Renderer:
                 pygame.draw.aacircle(surface, ANT, (x + w - 6, y), max(2, round(3.5 * s)))
             elif kind == "ramp":
                 for i in range(w + 12):
-                    pygame.draw.line(surface, lerp(PHEROMONE_LOW, PHEROMONE_HIGH, i / (w + 11)),
-                                     (x + i, y - 5 * s), (x + i, y + 5 * s))
+                    color, width = trail_style(i / (w + 11))
+                    pygame.draw.line(surface, color, (x + i, y - width * s / 2), (x + i, y + width * s / 2))
                 x += 12
             elif kind == "route":
                 thick(surface, ROUTE, (x, y), (x + w, y), round(ROUTE_W * s))
@@ -885,7 +894,8 @@ class Renderer:
 
     def time_note(self):
         source = self.official.time_source
-        return f"czasy obliczeń: {source}" if source else ""
+        # return f"czasy obliczeń: {source}" if source else ""
+        return ""
 
     def draw_header(self, surface):
         h = self.layout.header
